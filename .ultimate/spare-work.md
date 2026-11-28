@@ -16,7 +16,7 @@ file pauses dispatches here.
 
 ## Backlog
 
-- [~] #42064 Leaner tests: measure `npm test` and `npm run test:browser` (14 s and 72 s today), then cut setup waste in the
+- [x] f2f63c4 (#42064, browser suite 57 s → 38 s) Leaner tests: measure `npm test` and `npm run test:browser` (14 s and 72 s today), then cut setup waste in the
   three slowest files without dropping any behaviour, security, privacy or past-bug check. Small; measure before and
   after.
 - [ ] Flaky browser test: the WebKit wheel case "leaves the row where a sideways wheel took it while a #clip-… waits
