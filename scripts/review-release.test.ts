@@ -31,11 +31,9 @@ function fixture(dir: string, initialManifest: Record<string, string> = {}) {
   let source = join(dir, 'checkout')
   let remote = join(dir, 'remote.git')
   mkdirSync(source)
-  git(dir, 'init', '--bare', '--initial-branch=master', remote)
   git(source, 'init', '--initial-branch=master')
   git(source, 'config', 'user.name', 'Review test')
   git(source, 'config', 'user.email', 'review@example.test')
-  git(source, 'remote', 'add', 'origin', remote)
   let original = [clip('c12345678'), clip('h-fixture')]
   mkdirSync(join(source, 'app/content'), { recursive: true })
   writeJsonAtomic(join(source, CLIPS), original)
@@ -43,12 +41,14 @@ function fixture(dir: string, initialManifest: Record<string, string> = {}) {
   writeFileSync(join(source, 'README.md'), 'initial')
   git(source, 'add', '.')
   git(source, 'commit', '-m', 'Initial test release')
-  git(source, 'push', 'origin', 'master')
-  let peer = join(dir, 'competing-checkout')
-  git(dir, 'clone', remote, peer)
-  git(peer, 'config', 'user.name', 'Review test')
-  git(peer, 'config', 'user.email', 'review@example.test')
-  return { source, remote, peer, original }
+  // Seed the local origin directly. Only the release and competing updates need a real push.
+  git(dir, 'clone', '--bare', source, remote)
+  git(source, 'remote', 'add', 'origin', remote)
+  return { source, remote, original, clonePeer() {
+    let peer = join(dir, 'competing-checkout')
+    git(dir, 'clone', '-c', 'user.name=Review test', '-c', 'user.email=review@example.test', remote, peer)
+    return peer
+  } }
 }
 
 it('recovers a partial upload and ambiguous push, preserves newer edits, and cleans only after a live deploy', async () => {
@@ -77,7 +77,8 @@ it('recovers a partial upload and ambiguous push, preserves newer edits, and cle
   }
   let afterSnapshot = async () => {}
   try {
-    let { source, remote, peer, original } = fixture(dir, { [HERO]: HISTORIC_VERSION })
+    let { source, remote, clonePeer, original } = fixture(dir, { [HERO]: HISTORIC_VERSION })
+    let peer = clonePeer()
     let originalSha = git(remote, 'rev-parse', 'master')
     writeFileSync(join(source, 'README.md'), 'unrelated local history')
     git(source, 'add', 'README.md')
@@ -195,11 +196,12 @@ it('urgent takedown is separate from deploying and refuses a restored clip', asy
   let dir = mkdtempSync(join(tmpdir(), 'review-takedown-'))
   let mediaRoot = join(dir, 'media-root')
   try {
-    let { source, peer, original } = fixture(dir, {
+    let { source, clonePeer, original } = fixture(dir, {
       [POSTER]: createHash('sha256').update(POSTER).digest('hex').slice(0, 10),
       [VIDEO]: createHash('sha256').update(VIDEO).digest('hex').slice(0, 10),
       [HERO]: HISTORIC_VERSION,
     })
+    let peer = clonePeer()
     for (let key of [POSTER, VIDEO]) {
       let file = join(mediaRoot, 'media', key)
       mkdirSync(dirname(file), { recursive: true })
@@ -330,7 +332,8 @@ for (let seenBy of ['cleanup', 'refused takedown'] as const) it(`removes an obje
   let dir = mkdtempSync(join(tmpdir(), 'review-rearm-'))
   let mediaRoot = join(dir, 'media-root')
   try {
-    let { source, remote, peer, original } = fixture(dir, { [HERO]: HISTORIC_VERSION })
+    let { source, remote, clonePeer, original } = fixture(dir, { [HERO]: HISTORIC_VERSION })
+    let peer = clonePeer()
     let rejected = original.map((item) => ({ ...item, rejected: item.id === 'h-fixture' }))
     function publishPeer(clips: Clip[], manifest: Record<string, string>, message: string) {
       git(peer, 'pull', '--ff-only', 'origin', 'master')
@@ -385,7 +388,8 @@ it('does not clean an old exclusion after a remote restore or an unconfirmed new
   let dir = mkdtempSync(join(tmpdir(), 'review-cleanup-tip-'))
   let mediaRoot = join(dir, 'media-root')
   try {
-    let { source, remote, peer, original } = fixture(dir)
+    let { source, remote, clonePeer, original } = fixture(dir)
+    let peer = clonePeer()
     let rejected = original.map((item) => ({ ...item, rejected: item.id === 'h-fixture' }))
     function publishPeer(clips: Clip[], message: string) {
       writeJsonAtomic(join(peer, CLIPS), clips)
@@ -487,7 +491,8 @@ it('rechecks master even for a no-op and refuses a clean unpublished legacy comm
   try {
     let keys = [POSTER, VIDEO, 'clips/h-fixture.jpg', 'clips/h-fixture.mp4']
     let manifest = Object.fromEntries(keys.map((key) => [key, createHash('sha256').update(key).digest('hex').slice(0, 10)]))
-    let { source, remote, peer, original } = fixture(dir, manifest)
+    let { source, remote, clonePeer, original } = fixture(dir, manifest)
+    let peer = clonePeer()
     for (let key of keys) {
       let file = join(mediaRoot, 'media', key)
       mkdirSync(dirname(file), { recursive: true })

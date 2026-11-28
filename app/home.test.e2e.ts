@@ -32,9 +32,21 @@ async function recordClip(page: Page): Promise<Buffer> {
   return Buffer.from(bytes)
 }
 
-// a returning visitor: no title card in the way
-let open = async (page: Page, path: string) => {
-  await page.addInitScript(() => { try { localStorage.setItem('ao-intro', '1') } catch {} })
+// A returning visitor, without the title card. For rail tests, use the site's no-WebGL fallback
+// instead of rendering ice in software. The CSP and reduced-motion tests use the unmodified canvas.
+let open = async (page: Page, path: string, { webgl = false } = {}) => {
+  await page.addInitScript((webgl) => {
+    try { localStorage.setItem('ao-intro', '1') } catch {}
+    if (!webgl) {
+      let getContext = HTMLCanvasElement.prototype.getContext
+      HTMLCanvasElement.prototype.getContext = new Proxy(getContext, {
+        apply(target, canvas: HTMLCanvasElement, args) {
+          if (args[0] === 'webgl' && canvas.matches('canvas.ice')) return null
+          return Reflect.apply(target, canvas, args)
+        },
+      })
+    }
+  }, webgl)
   let response = await page.goto(path, { waitUntil: 'load' })
   await page.waitForFunction(() => document.documentElement.classList.contains('js-rails'))
   return response
@@ -145,7 +157,7 @@ describe('home page in a browser', () => {
     let page = await t.serve(await serveDist())
     let violations = await watchCspViolations(page)
     for (let path of ['/', '/pt/', '/offline-plugin-app-shell-fallback/']) {
-      let response = await open(page, path)
+      let response = await open(page, path, { webgl: true })
       assert.ok(response?.headers()['content-security-policy'], path)
       assert.ok(await page.evaluate(() => document.documentElement.classList.contains('cin-seen')), 'the hashed intro ran')
     }
@@ -459,11 +471,11 @@ describe('home page in a browser', () => {
     await page.setViewportSize({ width: 1440, height: 900 })
     let fails = 1
     await page.route('**/data/clips.json', (route) => (fails-- > 0 ? route.fulfill({ status: 503, body: '' }) : route.continue()))
-    let total = 0
+    let failed = page.waitForResponse((response) => response.url().endsWith('/data/clips.json') && response.status() === 503)
     await open(page, '/')
     await scrollTo(page, 'outside')
-    await page.waitForTimeout(800)
-    total = await page.evaluate(() => Number(document.querySelector<HTMLElement>('#outside [data-rail-track]')!.dataset.total))
+    await (await failed).finished()
+    let total = await page.evaluate(() => Number(document.querySelector<HTMLElement>('#outside [data-rail-track]')!.dataset.total))
     assert.ok(await page.evaluate(() => document.querySelectorAll('#outside [data-clip]').length) < total, 'the failed load added nothing')
     await pressChip(page, '#outside [data-rail-cat]')
     await page.waitForFunction((n) => document.querySelectorAll('#outside [data-clip]').length === n, total)
@@ -522,7 +534,7 @@ describe('home page in a browser', () => {
     await cdp.send('Emulation.setScriptExecutionDisabled', { value: true })
     await page.setViewportSize({ width: 390, height: 844 })
     await page.goto('/', { waitUntil: 'load' })
-    await page.waitForTimeout(1200) // the title card's own CSS fade
+    await page.locator('.cin-intro').waitFor({ state: 'hidden' }) // the title card's own CSS fade
     assert.equal(await page.evaluate(() => document.documentElement.classList.contains('js-rails')), false)
     let learning = page.locator('#menu-more a[data-chapter-link="learning"]')
     assert.equal(await learning.isVisible(), false)
@@ -543,7 +555,7 @@ describe('home page in a browser', () => {
     await page.emulateMedia({ reducedMotion: 'reduce' })
     let requests: string[] = []
     page.on('request', (request) => requests.push(request.url()))
-    await open(page, '/')
+    await open(page, '/', { webgl: true })
     await page.waitForTimeout(3000) // past load and idle, when the ice would come
     assert.deepEqual(requests.filter((url) => url.includes('ice-gl')), [], 'the ice code is never fetched')
     let still = await page.evaluate(() => ({

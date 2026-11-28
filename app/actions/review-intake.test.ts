@@ -24,8 +24,9 @@ it('picks a MOV, renders a private cut and queues only the explicitly approved r
   let get = (path: string) => router.fetch(new Request(url + path))
   let post = (path: string, data: unknown) => router.fetch(new Request(url + path, { method: 'POST', headers: { Origin: url, 'Content-Type': 'application/json' }, body: JSON.stringify(data) }))
   let mov = join(root, 'fixture.mov')
-  execFileSync('ffmpeg', ['-nostdin', '-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=96x160:rate=15', '-t', '2.2', '-an', '-c:v', 'libx264', '-metadata', 'title=private-fixture', mov])
-  let upload = (origin: string) => router.fetch(new Request(`${url}/review/intake`, { method: 'POST', headers: { Origin: origin, 'X-Video-Extension': 'mov' }, body: new Blob([readFileSync(mov)]) }))
+  execFileSync('ffmpeg', ['-nostdin', '-v', 'error', '-f', 'lavfi', '-i', 'smptebars=size=96x160:rate=10', '-t', '1.25', '-an', '-c:v', 'libx264', '-metadata', 'title=private-fixture', mov])
+  let bytes = new Blob([readFileSync(mov)])
+  let upload = (origin: string) => router.fetch(new Request(`${url}/review/intake`, { method: 'POST', headers: { Origin: origin, 'X-Video-Extension': 'mov' }, body: bytes }))
   assert.equal((await upload('http://different.test')).status, 403)
   let response = await upload(url)
   assert.equal(response.status, 201)
@@ -40,7 +41,7 @@ it('picks a MOV, renders a private cut and queues only the explicitly approved r
   let { sheet } = await moments.json() as { sheet: string }
   assert.equal((await get(sheet)).headers.get('Cache-Control'), 'no-store')
 
-  let piece = { kind: 'vid', path: item.path, start: 0.4, secs: 0.8, cx: 0.5, zoom: 1, cy: 0.5 }
+  let piece = { kind: 'vid', path: item.path, start: 0.4, secs: 0.5, cx: 0.5, zoom: 1, cy: 0.5 }
   let render = () => post(path, { action: 'render-preview', pieces: [piece] })
   let rendered = await render()
   assert.equal(rendered.status, 200)
