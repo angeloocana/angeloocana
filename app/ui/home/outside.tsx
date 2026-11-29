@@ -10,7 +10,7 @@ import { Row } from './shared.tsx'
 const INSTAGRAM = SOCIALS.find((social) => social.id === 'instagram')!.url
 
 /** How many clips the page carries; rails/clips.ts fetches the rest from /data/clips.json as the row nears view. */
-export const CLIPS_IN_PAGE = 12
+const CLIPS_IN_PAGE = 12
 
 /** The hobby chips over the clips row leave out the ones with fewer clips than this. */
 const CHIP_MIN = 3
@@ -84,7 +84,7 @@ function HobbyChips(handle: Handle<{ clips: Clip[]; lang: Lang; t: Copy }>) {
 }
 
 /** A clip as /data/clips.json carries it, and as the page's own cards are made from. */
-export function clipData(clip: Clip): ClipData {
+function clipData(clip: Clip): ClipData {
   return {
     id: clip.id,
     cat: clip.cat,

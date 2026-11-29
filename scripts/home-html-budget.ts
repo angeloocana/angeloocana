@@ -18,7 +18,7 @@ export type HomeHtmlArtifact = {
   html: string
 }
 
-export type HomeHtmlMeasurement = {
+type HomeHtmlMeasurement = {
   route: string
   file: string
   emittedBytes: number
@@ -36,7 +36,7 @@ export function projectVersionedMediaHtml(html: string) {
   return { html: projected, legacyMediaUrls }
 }
 
-export function measureHomeHtml(artifact: HomeHtmlArtifact, budget = HOME_HTML_BUDGET): HomeHtmlMeasurement {
+function measureHomeHtml(artifact: HomeHtmlArtifact, budget = HOME_HTML_BUDGET): HomeHtmlMeasurement {
   let emittedBytes = Buffer.byteLength(artifact.html, 'utf8')
   let { html: projected, legacyMediaUrls } = projectVersionedMediaHtml(artifact.html)
   let projectedBytes = Buffer.byteLength(projected, 'utf8')

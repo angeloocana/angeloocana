@@ -1,4 +1,4 @@
-import { Network, O, X, getAiMove, getInitialGame, getPosition, move, type Game } from './tic-tac-toe-ai.ts'
+import { Network, O, X, getAiMove, getInitialGame, getPosition, move } from './tic-tac-toe-ai.ts'
 
 // Plays Tic Tac Toe AI (tic-tac-toe-ai.ts) in every [data-ttt] board on the page. home-page.tsx renders a
 // canvas with nine buttons over it, so the squares work with a mouse, a finger or a keyboard, and a press on

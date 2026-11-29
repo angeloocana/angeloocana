@@ -8,7 +8,7 @@ import { HREF, LANGS, type Lang } from '../copy.ts'
 import { mediaUrl } from '../content/clips.ts'
 import { bundleHref, type Bundle } from '../styles.ts'
 
-export interface DocumentProps {
+interface DocumentProps {
   children?: RemixNode
   lang?: Lang
   /** Open Graph locale, like en_CA or pt_BR. */

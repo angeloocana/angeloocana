@@ -17,7 +17,7 @@ import { Outside } from '../ui/home/outside.tsx'
 import { Posts } from '../ui/home/posts.tsx'
 import { Projects } from '../ui/home/projects.tsx'
 
-export { clipsJson, CLIPS_IN_PAGE } from '../ui/home/outside.tsx'
+export { clipsJson } from '../ui/home/outside.tsx'
 export { formatDate } from '../ui/home/posts.tsx'
 
 // The home page: the hero, then one row per section (each section's renderer is in app/ui/home/), the

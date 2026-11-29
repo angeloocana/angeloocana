@@ -12,8 +12,8 @@ const [COBALT, MEDIUM, LIGHT, WHITE, YELLOW, ORANGE] = COLORS
 
 export type Size = { nRows: number; nCols: number }
 export type Position = { x: number; y: number }
-export type Tile = Position & { color: string }
-export type Tiles = { size: Size; rows: Tile[][] }
+type Tile = Position & { color: string }
+type Tiles = { size: Size; rows: Tile[][] }
 
 /** The card's grid starts at 9 rows (the original's) by 18 columns (half its 33, to fit a phone). */
 export const DEFAULT_SIZE: Size = { nRows: 9, nCols: 18 }

@@ -565,7 +565,6 @@ export const CutEditor = clientEntry(import.meta.url, function CutEditor(handle:
     let { pieces, video, busy } = cut
     let revision = busy || cut.unsaved ? undefined : cut.previewRevision
     let total = pieces.reduce((sum, p) => sum + p.secs, 0)
-    let focused = pieces[focus]
     return (
       <div class="ce">
         <aside class="ce-side">

@@ -9,13 +9,13 @@
 export const EMPTY = 0
 export const X = 1
 export const O = 2
-export type Cell = typeof EMPTY | typeof X | typeof O
+type Cell = typeof EMPTY | typeof X | typeof O
 
 /** Squares 0 to 8, left to right, top to bottom. */
-export const INDEXES = [0, 1, 2, 3, 4, 5, 6, 7, 8]
+const INDEXES = [0, 1, 2, 3, 4, 5, 6, 7, 8]
 
 /** The eight lines that win. */
-export const LINES = [
+const LINES = [
   [0, 1, 2], [3, 4, 5], [6, 7, 8],
   [0, 3, 6], [1, 4, 7], [2, 5, 8],
   [0, 4, 8], [2, 4, 6],
@@ -45,7 +45,7 @@ export function getPosition(board: number, index: number): Cell | null {
   return ((board & maskOf(bit)) >> bit) as Cell
 }
 
-export const isPositionEmpty = (board: number, index: number) => getPosition(board, index) === EMPTY
+const isPositionEmpty = (board: number, index: number) => getPosition(board, index) === EMPTY
 
 /** The board with `value` in an empty square, or null when the square is taken. */
 export function setPosition(board: number, index: number, value: Cell): number | null {
@@ -59,7 +59,7 @@ export const getBoard = (...cells: Cell[]) => cells.reduce<number>((board, value
 
 export const getEmptyPositions = (board: number) => INDEXES.filter((i) => isPositionEmpty(board, i))
 
-export const getBoardArray = (board: number) => INDEXES.map((i) => getPosition(board, i) as Cell)
+const getBoardArray = (board: number) => INDEXES.map((i) => getPosition(board, i) as Cell)
 
 export function getWinners(board: number): number[] | null {
   return LINES.find(([a, b, c]) => {
@@ -144,10 +144,10 @@ export const getInputLayer = (board: number) =>
   })
 
 /** The square the network likes best. */
-export const getPositionIndex = (output: number[]) => output.reduce((best, value, i) => (value > output[best] ? i : best), 0)
+const getPositionIndex = (output: number[]) => output.reduce((best, value, i) => (value > output[best] ? i : best), 0)
 
 /** How hard each kind of move teaches the network. (The original's TODO: find the best rates.) */
-export const LEARNING_RATES = { invalidMove: 0.1, validMove: 0.6, win: 1, lost: 0 }
+const LEARNING_RATES = { invalidMove: 0.1, validMove: 0.6, win: 1, lost: 0 }
 
 /**
  * A feed-forward network that learns the way Synaptic's Network does: logistic neurons with a bias,

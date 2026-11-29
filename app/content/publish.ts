@@ -13,7 +13,7 @@ import { readReviewQueue, type ReviewQueue } from './review-queue.ts'
 const WORK = join(MEDIA_DIR, 'work')
 export const PENDING = join(WORK, 'publish-pending') // Legacy marker, only read during migration.
 export const STATE = join(WORK, 'publish.json')
-export const LOG = join(WORK, 'publish.log')
+const LOG = join(WORK, 'publish.log')
 export const REPO = fileURLToPath(new URL('../../', import.meta.url))
 const DEBOUNCE_MS = 2 * 60_000
 const ACTIVE_CHECK_MS = 3_000
@@ -115,7 +115,7 @@ export function needsLegacyRecovery() {
   return Boolean(pending || sha)
 }
 
-export function alive(pid: number | undefined) {
+function alive(pid: number | undefined) {
   if (pid === undefined || !Number.isInteger(pid) || pid <= 0) return false
   try {
     process.kill(pid, 0)

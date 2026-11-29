@@ -16,7 +16,7 @@ const LEGACY_HERO: HeroProvenance = {
 }
 type ReviewRevision = { revision: string; clipsJson: string }
 export type SnapshotUpload = Readonly<{ key: string; object: string; file: string }>
-export type PublishSnapshot = Readonly<ReviewRevision & {
+type PublishSnapshot = Readonly<ReviewRevision & {
   directory: string
   manifest: Manifest
   uploads: readonly SnapshotUpload[]
