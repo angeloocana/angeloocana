@@ -5,11 +5,11 @@ description: Model-check the review publisher's release boundary (scripts/review
 
 # Verify the review release
 
-`formal/review-release/` models every interleaving of the publisher, Git, Workers Builds, R2, a peer
-machine and a process death. Its promise: an old receipt is never current proof. A push receipt is
-not a deployment, and a deletion receipt is not proof that an object is still gone. Read
-`formal/review-release/README.md` first. It has the rules in plain words, the action-to-line map,
-the bounds, the six historical counterexamples and one known open gap (a peer upload before its push).
+The review release model checks every interleaving of the publisher, Git, Workers Builds, R2, a
+peer machine and a process death within the bounds in the [release README](../../../formal/review-release/README.md).
+Read it first for the rules, the action-to-line map, the historical counterexamples and the known
+peer-upload gap. A push receipt is not a deployment, and a deletion receipt is not proof that an
+object is still gone.
 
 ## Does my change touch it?
 
@@ -20,15 +20,25 @@ or the `PublishState` shape in `app/content/publish.ts`.
 
 ## Run
 
+From the repo root, with Java 11 or later on `PATH` or `JAVA` set to its executable:
+
 ```sh
-JAVA=/opt/homebrew/opt/openjdk@21/bin/java formal/review-release/check.sh   # about a minute
-npm test -- scripts/review-release.test.ts                                  # the replays on real code
+formal/review-release/check.sh
+npm test -- scripts/review-release.test.ts  # the replays on real code
 ```
 
-`check.sh` must print seven `PASS` lines. `current` means every rule holds on today's transition.
-Each bug name means its old transition still breaks its rule. Read a trace with
-`check.sh current` or `check.sh <bug>`, and read TLA+ results with the `/statechart` skill, which
-tells each violation as its shortest path in plain words.
+The checker uses the pinned TLC in `formal/tlc.sh`. Trust the script's exit status, not the number
+of `PASS` lines. Exit zero means the current model satisfies the README's listed rules within its
+bounds and each historical bug run still violates its expected rule. To see the full output or
+trace for one run, use `formal/review-release/check.sh current` or
+`formal/review-release/check.sh <bug>`. Use `/statechart` to explain a violation's shortest trace.
+
+For deep TLC runs on Ultimate, call `bash` with `background: true` and wait for the completion
+input with the exit status and log tail. Don't set a short timeout or poll the log.
+
+If a change also touches the recut lock, promotion journal or rebuild commit, read the
+[recut README](../../../formal/recut-transaction/README.md) and run `formal/recut-transaction/check.sh`.
+It checks the recut rules with autopublish on and off, and checks the historical counterexamples.
 
 ## A rule breaks on `current`
 
