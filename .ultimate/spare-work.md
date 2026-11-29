@@ -22,7 +22,7 @@ file pauses dispatches here.
 - [x] a2a8d18 (#42673, 5/5 WebKit + Chromium) Flaky browser test: the WebKit wheel case "leaves the row where a sideways wheel took it while a #clip-… waits
   for the clips" fails on macOS wheel inertia (#37403's report). Make it deterministic (scroll by a set amount, or
   wait for the row to settle), or drop it from the WebKit pass if it proves nothing there. Small.
-- [ ] Dead code sweep: unused exports, CSS rules no page uses, copy keys nothing reads (`app/copy.ts`), helpers left
+- [~] #42933 Dead code sweep: unused exports, CSS rules no page uses, copy keys nothing reads (`app/copy.ts`), helpers left
   after the hardening series. Delete only what nothing imports; keep the build, budget and media checks green. Small.
 - [ ] Re-cut gap from #35555: without `REVIEW_AUTOPUBLISH=1`, `finish_render` journals only the MP4/poster pair. The
   obvious fix broke `test_slow_cli_rebuild_cannot_overwrite_newer_edit`, whose fixtures point the index files at
