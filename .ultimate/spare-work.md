@@ -8,7 +8,7 @@ file pauses dispatches here.
 
 1. Start one coordinator branch on the family the message names (`lead` or `sol`; agents can't use Gemini) for the first unchecked item
    below, and mark it `[~] #<branch>`. Never put Codex (`sol`) on security or auth work.
-2. Check `uptime` first; start only under a 1-minute load of about 12.
+2. Follow the machine-wide load rule (`uptime` before starting).
 3. Each item is one branch, sized small or assess-first as written. Landing follows AGENTS.md: every landing deploys
    angeloocana.com. Anything that changes what visitors see ends as an assessment or a phone preview for Ângelo, not a
    landing. Never touch port 44144 (the review server) or `~/dev/angeloocana-media` unless the item says so.
