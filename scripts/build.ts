@@ -3,7 +3,7 @@
 // /assets/ URL (scripts, import maps, chunks) so the browser islands work without a server.
 import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import { cp, mkdir, rm, writeFile } from 'node:fs/promises'
+import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 
 import { MEDIA_VERSIONS, loadClips } from '../app/content/clips.ts'
@@ -218,6 +218,43 @@ function cspRule(path: string, hashes: string[]) {
   return [path, `  Content-Security-Policy: ${policy}`]
 }
 
+// The 2017 Redux Saga deck (public/, published as first written) loads Remark and its fonts from CDNs. Its own
+// inline <script> and <style> are hashed from the emitted file; REMARK_STYLE is the <style> Remark injects, fixed
+// by the pinned script's integrity hash: re-derive it whenever REMARK changes.
+const DECK = '/redux-saga-presentation.html'
+const REMARK = 'https://remarkjs.com/downloads/remark-0.14.1.min.js'
+const REMARK_STYLE = "'sha256-pyEOvtrF7ltRvSx+hLkwRVCPGj4rqiqm4L2wPPrawi0='"
+async function deckRule() {
+  let html = await readFile(join(OUT, DECK), 'utf8')
+  let hash = (body: string) => `'sha256-${createHash('sha256').update(body).digest('base64')}'`
+  let scripts: string[] = []
+  for (let [, attrs, body] of html.matchAll(/<script\b([^<>]*)>([^]*?)<\/script>/g)) {
+    if (attrs.includes(' src=')) {
+      if (!attrs.startsWith(` src="${REMARK}"`) || body) throw new Error(`${DECK}: unexpected external script: ${attrs}`)
+    } else if (attrs) throw new Error(`${DECK}: unexpected script attributes: ${attrs}`)
+    else scripts.push(hash(body))
+  }
+  let styles = [...html.matchAll(/<style>([^]*?)<\/style>/g)].map(([, body]) => hash(body))
+  if (scripts.length !== (html.match(/<script\b/g)?.length ?? 0) - 1 || styles.length !== (html.match(/<style\b/g)?.length ?? 0)) {
+    throw new Error(`${DECK}: unexpected script or style markup`)
+  }
+  let policy = [
+    "default-src 'none'",
+    "base-uri 'none'",
+    "form-action 'none'",
+    "object-src 'none'",
+    "frame-ancestors 'none'",
+    ['script-src', REMARK, ...scripts].join(' '),
+    ["style-src-elem 'self' https://fonts.googleapis.com https://cdnjs.cloudflare.com", ...styles, REMARK_STYLE].join(' '),
+    // Remark positions and scales slides with style attributes.
+    "style-src-attr 'unsafe-inline'",
+    'font-src https://fonts.gstatic.com',
+    "img-src 'self'",
+  ].join('; ')
+  // Live, the .html address 307-redirects to the extensionless one, which serves the page.
+  return [DECK, DECK.replace(/\.html$/, '')].flatMap((path) => [path, `  Content-Security-Policy: ${policy}`])
+}
+
 let headers = [
   // These only apply to static assets. /media/* gets its baseline headers from worker.ts.
   '/*',
@@ -230,6 +267,7 @@ let headers = [
   'https://www.angeloocana.com/*', '  Strict-Transport-Security: max-age=31536000',
   ...Array.from(homeHashes, ([path, hashes]) => cspRule(path, hashes)).flat(),
   ...POST_PREFIXES.flatMap((prefix) => cspRule(`${prefix}*`, [])),
+  ...await deckRule(),
   '/sw.js', '  Cache-Control: no-cache',
   '/assets/*', '  Cache-Control: public, max-age=31536000, immutable',
   // Stylesheets carry content hashes; fonts get new filenames when they change.

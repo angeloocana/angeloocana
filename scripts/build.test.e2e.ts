@@ -51,7 +51,8 @@ describe('static build CSP', () => {
     })
     let homes = ['/', '/pt/', '/offline-plugin-app-shell-fallback/']
     let posts = ['/en/blog/', '/pt/blog/', '/Tutoriais/']
-    assert.deepEqual(rules.map(({ pattern }) => pattern).sort(), [...homes, ...posts.map((prefix) => `${prefix}*`)].sort())
+    let deck = ['/redux-saga-presentation.html', '/redux-saga-presentation']
+    assert.deepEqual(rules.map(({ pattern }) => pattern).sort(), [...homes, ...posts.map((prefix) => `${prefix}*`), ...deck].sort())
 
     let files = await readdir(DIST, { recursive: true, withFileTypes: true })
     let checked = new Set<string>()
@@ -63,7 +64,7 @@ describe('static build CSP', () => {
       let matches = rules.filter(({ pattern }) => pattern.endsWith('*') ? path.startsWith(pattern.slice(0, -1)) : path === pattern)
       let home = homes.includes(path)
       let post = file.name === 'index.html' && posts.some((prefix) => path.startsWith(prefix))
-      assert.equal(matches.length, home || post ? 1 : 0, path)
+      assert.equal(matches.length, home || post || deck.includes(path) ? 1 : 0, path)
       if (!home && !post) continue
 
       let { policy } = matches[0]
@@ -91,5 +92,29 @@ describe('static build CSP', () => {
     }
     for (let path of [...homes, '/redux-saga-presentation.html', '/data/clips.json']) assert.ok(checked.has(path), path)
     for (let prefix of posts) assert.ok([...checked].some((path) => path.startsWith(prefix)), prefix)
+  })
+
+  it('gives the Redux Saga deck its own policy with the hashes of its emitted inline blocks', async () => {
+    let headers = await readFile(new URL('_headers', DIST), 'utf8')
+    let html = await readFile(new URL('redux-saga-presentation.html', DIST), 'utf8')
+    let hash = (body: string) => `'sha256-${createHash('sha256').update(body).digest('base64')}'`
+    let script = [...html.matchAll(/<script>([^]*?)<\/script>/g)].map(([, body]) => hash(body))
+    let style = [...html.matchAll(/<style>([^]*?)<\/style>/g)].map(([, body]) => hash(body))
+    assert.equal(script.length, 1)
+    assert.equal(style.length, 1)
+    assert.match(html, /\.remark-slide-number \{ color: #767676; opacity: 1; \}/)
+    for (let path of ['/redux-saga-presentation.html', '/redux-saga-presentation']) {
+      let lines = headers.split('\n')
+      let line = lines[lines.indexOf(path) + 1]
+      assert.ok(Buffer.byteLength(line) < 2000, path)
+      let directives = new Map(line.replace(/^\s*Content-Security-Policy: /, '').split('; ').map((directive) => {
+        let [name, ...values] = directive.split(' ')
+        return [name, values]
+      }))
+      assert.deepEqual(directives.get('default-src'), ["'none'"], path)
+      assert.deepEqual(directives.get('script-src'), ['https://remarkjs.com/downloads/remark-0.14.1.min.js', ...script], path)
+      for (let value of style) assert.ok(directives.get('style-src-elem')?.includes(value), path)
+      assert.ok(!directives.has('script-src-attr') && !directives.has('connect-src'), path)
+    }
   })
 })
