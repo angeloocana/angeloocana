@@ -16,6 +16,10 @@ import { assertMediaReferences, readEmittedText } from './media-references.ts'
 const ORIGIN = 'http://localhost'
 const OUT = 'dist'
 const OFFLINE = '/offline-plugin-app-shell-fallback/'
+const buildCommit = process.env.WORKERS_CI_COMMIT_SHA
+if (buildCommit !== undefined && !/^[0-9a-f]{40}$/.test(buildCommit)) {
+  throw new Error('Workers Builds did not provide a full commit SHA.')
+}
 const POST_PREFIXES = ['/en/blog/', '/pt/blog/', '/Tutoriais/']
 const SCRIPT_TAG = /<script\b/i
 // the home pages' clips JSON is built like a page: the router answers it
@@ -127,11 +131,15 @@ let homeRoutes = new Set<string>(HOME_ROUTES)
 let emittedHomes: HomeHtmlArtifact[] = []
 for (let [path, file] of Object.entries(PAGES)) {
   let html = await (await get(path)).text()
+  let home = homeRoutes.has(path)
+  if (home && buildCommit) {
+    if (!html.includes('</head>')) throw new Error(`${path}: missing head for the build commit marker`)
+    html = html.replace('</head>', `<meta name="build-commit" content="${buildCommit}"></head>`)
+  }
   let emitted = await saveText(file, html)
   collect(html, path)
   for (let [url] of html.matchAll(/\/css\/[\w-]+\.[\w-]+\.css/g)) stylesheets.add(url)
   if (!file.endsWith('.html')) continue
-  let home = homeRoutes.has(path)
   let hashes = inlineScriptHashes(path, emitted, home)
   if (home) {
     emittedHomes.push({ route: path, file: join(OUT, file), html: emitted })
