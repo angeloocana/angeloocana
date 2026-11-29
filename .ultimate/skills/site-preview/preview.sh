@@ -4,15 +4,18 @@
 #   preview.sh check <port>              / and /pt/ answer 200 (with the CSP) from the tailnet hostname
 #   preview.sh stop <port>               remove the agent and the mapping, confirm the link is gone
 #   preview.sh list                      previews that are running now
+#   preview.sh serve <port>              what the launchd agent runs (wrangler dev plus a health watchdog)
 set -euo pipefail
 
 PREFIX=com.angeloocana.preview
 AGENTS=$HOME/Library/LaunchAgents
 REVIEW_PORT=44144 # the always-on review server: never ours
-HOST=$(tailscale status --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["Self"]["DNSName"].rstrip("."))')
 
 die() { echo "preview: $*" >&2; exit 1; }
-url() { echo "https://$HOST:$1"; }
+url() {
+  HOST=${HOST:-$(tailscale status --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["Self"]["DNSName"].rstrip("."))')}
+  echo "https://$HOST:$1"
+}
 plist_for() { ls "$AGENTS/$PREFIX"-*-"$1".plist 2>/dev/null | head -1; }
 code() { curl -s -o /dev/null -m 10 -w '%{http_code}' "$1" || true; }
 
@@ -36,6 +39,23 @@ check() {
     echo "CSP header missing on /"; fail=1
   fi
   [ $fail = 0 ] || die "$base is not serving the site"
+}
+
+# wrangler dev restarts its runtime when it crashes, but then can hang without exiting (seen: every request
+# timed out after workerd was killed). So watch it: three failed polls in a row and we exit, launchd kills
+# the process group and starts a fresh one.
+serve() {
+  local port=$1 fails=0 pid
+  npx --yes wrangler@4.151.1 dev --ip 127.0.0.1 --port "$port" --show-interactive-dev-session=false &
+  pid=$!
+  trap 'kill $pid 2>/dev/null' EXIT
+  sleep 30
+  while kill -0 "$pid" 2>/dev/null && [ $fails -lt 3 ]; do
+    if [ "$(code "http://127.0.0.1:$port/")" = 200 ]; then fails=0; else fails=$((fails + 1)); fi
+    sleep 10
+  done
+  echo "preview: wrangler unhealthy on :$port, exiting for launchd to restart" >&2
+  exit 1
 }
 
 start() {
@@ -67,9 +87,8 @@ start() {
   <key>Label</key><string>$label</string>
   <key>WorkingDirectory</key><string>$tree</string>
   <key>ProgramArguments</key><array>
-    <string>$node/npx</string><string>--yes</string><string>wrangler@4.151.1</string><string>dev</string>
-    <string>--ip</string><string>127.0.0.1</string><string>--port</string><string>$port</string>
-    <string>--show-interactive-dev-session=false</string>
+    <string>/bin/bash</string><string>$(cd "$(dirname "$0")" && pwd)/$(basename "$0")</string>
+    <string>serve</string><string>$port</string>
   </array>
   <key>EnvironmentVariables</key><dict><key>PATH</key><string>$node:/usr/bin:/bin:/usr/sbin:/sbin</string></dict>
   <key>RunAtLoad</key><true/>
@@ -116,5 +135,6 @@ case ${1:-} in
   check) check "${2:?usage: check <port>}" ;;
   stop) stop "${2:-}" ;;
   list) list ;;
-  *) sed -n '2,7p' "$0"; exit 2 ;;
+  serve) serve "${2:?}" ;;
+  *) sed -n '2,8p' "$0"; exit 2 ;;
 esac
