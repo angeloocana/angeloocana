@@ -7,35 +7,44 @@ import sys
 import tempfile
 import unittest
 from contextlib import contextmanager
+from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 from unittest.mock import patch
 
-import clips
+from review_io import review_lock
+
+
+def manual_clips(root):
+    """Load independent CLI settings for a real media layout without autopublish."""
+    (root / 'index').mkdir()
+    spec = spec_from_file_location('clips', Path(__file__).with_name('clips.py'))
+    module = module_from_spec(spec)
+    with patch.dict(os.environ, ANGELOOCANA_MEDIA=str(root), REVIEW_AUTOPUBLISH='0'):
+        spec.loader.exec_module(module)
+    return module
 
 
 class ClipRenderTest(unittest.TestCase):
     def test_short_clip_and_failed_poster_keeps_previous_pair(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            out = root / 'media' / 'clips'
-            recipe = root / 'montages.json'
-            clip = 'short'
-            mp4, jpg = out / 'short.mp4', out / 'short.jpg'
-            with patch.multiple(clips, MEDIA=tmp, OUT=str(out), RECIPES=str(recipe)):
-                clips.ffmpeg('-f', 'lavfi', '-i', 'testsrc2=size=96x160:rate=30', '-t', '1', str(root / 'source.mp4'))
-                recipe.write_text(json.dumps({'clips': {clip: [['vid', 'source.mp4', 0, 0.3, 0.5]]}}))
-                clips.build(clip)
-                for path in (mp4, jpg):
-                    self.assertGreater(path.stat().st_size, 0)
-                    clips.ffmpeg('-xerror', '-i', str(path), '-f', 'null', '-')
-                before = (mp4.read_bytes(), jpg.read_bytes())
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        clips = manual_clips(root)
+        out = Path(clips.OUT)
+        clip = 'short'
+        mp4, jpg = out / 'short.mp4', out / 'short.jpg'
+        clips.ffmpeg('-f', 'lavfi', '-i', 'testsrc2=size=96x160:rate=30', '-t', '1', str(root / 'source.mp4'))
+        clips.save_recipe(clip, [['vid', 'source.mp4', 0, 0.3, 0.5]])
+        clips.build(clip)
+        for path in (mp4, jpg):
+            self.assertGreater(path.stat().st_size, 0)
+            clips.ffmpeg('-xerror', '-i', str(path), '-f', 'null', '-')
+        before = (mp4.read_bytes(), jpg.read_bytes())
 
-                # ffmpeg has produced the replacement video, but poster generation then fails.
-                with patch.object(clips, 'poster', side_effect=RuntimeError('poster failed')):
-                    with self.assertRaisesRegex(RuntimeError, 'poster failed'):
-                        clips.build(clip)
-                self.assertEqual((mp4.read_bytes(), jpg.read_bytes()), before)
-                self.assertEqual(set(out.iterdir()), {mp4, jpg})
+        # ffmpeg has produced the replacement video, but poster generation then fails.
+        with patch.object(clips, 'poster', side_effect=RuntimeError('poster failed')):
+            with self.assertRaisesRegex(RuntimeError, 'poster failed'):
+                clips.build(clip)
+        self.assertEqual((mp4.read_bytes(), jpg.read_bytes()), before)
+        self.assertEqual(set(out.iterdir()), {mp4, jpg})
 
     def test_next_lock_recovers_pair_after_interrupted_promotion_and_recovery(self):
         child = '''
@@ -90,7 +99,7 @@ else:
             run('snapshot', 0)
             self.assertFalse(journal.exists())
 
-    def test_active_rebuild_rolls_back_pair_index_and_queue_together(self):
+    def test_rebuild_rolls_back_pair_and_metadata_together(self):
         job = '''
 import os
 import sys
@@ -102,6 +111,7 @@ import review_io
 
 phase = sys.argv[1]
 queue = Path(clips.REVIEW_QUEUE)
+kill_at = queue if clips.AUTOPUBLISH else Path(clips.RECIPES)
 replace = os.replace
 sync = review_io._sync_path
 
@@ -110,7 +120,7 @@ def render(pieces):
     yield Path(clips.MEDIA) / 'next.mp4', Path(clips.MEDIA) / 'next.jpg'
 
 def before_replace(source, destination):
-    if phase == 'kill' and Path(destination) == queue:
+    if phase == 'kill' and Path(destination) == kill_at:
         os._exit(71)
     replace(source, destination)
 
@@ -128,62 +138,73 @@ with patch.object(clips, 'render_clip', render), patch('os.replace', before_repl
             raise
         sys.exit(72)
 '''
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            out = root / 'media' / 'clips'
-            out.mkdir(parents=True)
-            (root / 'work').mkdir()
-            (root / 'index').mkdir()
-            mp4, jpg = out / 'clip.mp4', out / 'clip.jpg'
-            recipe, drafts, checks = (root / 'index' / name for name in
-                                      ('montages.json', 'cut-drafts.json', 'cut-checks.json'))
-            queue = root / 'work' / 'review-queue.json'
-            before = {
-                mp4: b'old-video', jpg: b'old-poster', recipe: b'{"clips":{"clip":[]}}',
-                drafts: b'{"clip":[["vid","source.mp4",0.2,0.3,0.5]]}',
-                checks: b'{"clip":{"state":"kept"}}',
-                queue: b'{"revision":"previous","base":[],"clips":[],"changedAt":1}',
-            }
-            for path, data in before.items():
-                path.write_bytes(data)
+        for autopublish in (True, False):
+            with self.subTest(autopublish=autopublish), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                out = root / 'media' / 'clips'
+                out.mkdir(parents=True)
+                (root / 'work').mkdir()
+                (root / 'index').mkdir()
+                mp4, jpg = out / 'clip.mp4', out / 'clip.jpg'
+                recipe, drafts, checks = (root / 'index' / name for name in
+                                          ('montages.json', 'cut-drafts.json', 'cut-checks.json'))
+                queue = root / 'work' / 'review-queue.json'
+                before = {
+                    mp4: b'old-video', jpg: b'old-poster', recipe: b'{"clips":{"clip":[]}}',
+                    drafts: b'{"clip":[["vid","source.mp4",0.2,0.3,0.5]]}',
+                    checks: b'{"clip":{"state":"kept"}}',
+                }
+                env = dict(os.environ, ANGELOOCANA_MEDIA=tmp)
+                if autopublish:
+                    before[queue] = b'{"revision":"previous","base":[],"clips":[],"changedAt":1}'
+                    env['REVIEW_AUTOPUBLISH'] = '1'
+                else:
+                    env.pop('REVIEW_AUTOPUBLISH', None)
+                for path, data in before.items():
+                    path.write_bytes(data)
 
-            def run(phase, status):
-                (root / 'next.mp4').write_bytes(b'next-video')
-                (root / 'next.jpg').write_bytes(b'next-poster')
-                result = subprocess.run([sys.executable, '-B', '-c', job, phase],
-                                        cwd=Path(__file__).resolve().parent, capture_output=True, timeout=10,
-                                        env=dict(os.environ, ANGELOOCANA_MEDIA=tmp, REVIEW_AUTOPUBLISH='1'))
-                self.assertEqual(result.returncode, status, result.stderr.decode())
+                def run(phase, status):
+                    (root / 'next.mp4').write_bytes(b'next-video')
+                    (root / 'next.jpg').write_bytes(b'next-poster')
+                    result = subprocess.run([sys.executable, '-B', '-c', job, phase],
+                                            cwd=Path(__file__).resolve().parent, capture_output=True, timeout=10,
+                                            env=env)
+                    self.assertEqual(result.returncode, status, result.stderr.decode())
 
-            run('kill', 71)
-            self.assertEqual((mp4.read_bytes(), jpg.read_bytes()), (b'next-video', b'next-poster'))
-            self.assertEqual(json.loads(drafts.read_bytes()), {})
-            self.assertEqual(queue.read_bytes(), before[queue])
-            with clips.review_lock(root):
-                self.assertEqual({path: path.read_bytes() for path in before}, before)
+                run('kill', 71)
+                self.assertEqual((mp4.read_bytes(), jpg.read_bytes()), (b'next-video', b'next-poster'))
+                if autopublish:
+                    self.assertEqual(json.loads(drafts.read_bytes()), {})
+                    self.assertEqual(queue.read_bytes(), before[queue])
+                else:
+                    self.assertEqual(recipe.read_bytes(), before[recipe])
+                with review_lock(root):
+                    self.assertEqual({path: path.read_bytes() for path in before}, before)
 
-            run('sync', 72)
-            self.assertEqual({path: path.read_bytes() for path in before}, before)
-            self.assertFalse((out / '.review-promotion').exists())
+                if autopublish:
+                    run('sync', 72)
+                    self.assertEqual({path: path.read_bytes() for path in before}, before)
+                    self.assertFalse((out / '.review-promotion').exists())
 
-            run('commit', 0)
-            self.assertEqual((mp4.read_bytes(), jpg.read_bytes()), (b'next-video', b'next-poster'))
-            self.assertEqual(json.loads(drafts.read_bytes()), {})
-            self.assertEqual(json.loads(checks.read_bytes())['clip']['state'], 'edited')
-            self.assertEqual(json.loads(recipe.read_bytes())['clips']['clip'], json.loads(before[drafts])['clip'])
-            self.assertNotEqual(json.loads(queue.read_bytes())['revision'], 'previous')
+                run('commit', 0)
+                self.assertEqual((mp4.read_bytes(), jpg.read_bytes()), (b'next-video', b'next-poster'))
+                self.assertEqual(json.loads(drafts.read_bytes()), {})
+                self.assertEqual(json.loads(checks.read_bytes())['clip']['state'], 'edited')
+                self.assertEqual(json.loads(recipe.read_bytes())['clips']['clip'], json.loads(before[drafts])['clip'])
+                if autopublish:
+                    self.assertNotEqual(json.loads(queue.read_bytes())['revision'], 'previous')
+                else:
+                    self.assertFalse(queue.exists())
 
 
 class CutRebuildTest(unittest.TestCase):
     def setUp(self):
-        tmp = self.enterContext(tempfile.TemporaryDirectory())
-        root = Path(tmp)
-        self.out = root / 'media' / 'clips'
-        self.recipe = root / 'montages.json'
-        self.drafts = root / 'cut-drafts.json'
-        self.checks = root / 'cut-checks.json'
-        self.enterContext(patch.multiple(clips, MEDIA=tmp, OUT=str(self.out), RECIPES=str(self.recipe),
-                                         DRAFTS=str(self.drafts), CHECKS=str(self.checks)))
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.clips = clips = manual_clips(root)
+        self.out = Path(clips.OUT)
+        self.recipe = Path(clips.RECIPES)
+        self.drafts = Path(clips.DRAFTS)
+        self.checks = Path(clips.CHECKS)
         clips.ffmpeg('-f', 'lavfi', '-i', 'testsrc2=size=96x160:rate=30', '-t', '1', str(root / 'source.mp4'))
         self.base = [['vid', 'source.mp4', 0, 0.3, 0.5]]
         self.draft = [['vid', 'source.mp4', 0.2, 0.3, 0.5]]
@@ -198,6 +219,7 @@ class CutRebuildTest(unittest.TestCase):
         return tuple(path.read_bytes() for path in files)
 
     def test_web_rebuild_refuses_inputs_replaced_before_read(self):
+        clips = self.clips
         expected = json.dumps({'draft': self.draft, 'recipe': self.base})
         for changed in ('draft', 'recipe'):
             with self.subTest(changed=changed):
@@ -212,6 +234,7 @@ class CutRebuildTest(unittest.TestCase):
                 self.assertEqual(self.snapshot(), before)
 
     def test_slow_cli_rebuild_cannot_overwrite_newer_edit(self):
+        clips = self.clips
         render = clips.render_clip
         before_first = self.snapshot()
         newer = None
@@ -240,6 +263,7 @@ class CutRebuildTest(unittest.TestCase):
         self.assertEqual({p.name for p in self.out.iterdir()}, {'clip.mp4', 'clip.jpg'})
 
     def test_web_rebuild_preserves_draft_when_only_recipe_changes_during_render(self):
+        clips = self.clips
         render = clips.render_clip
         expected = json.dumps({'draft': self.draft, 'recipe': self.base})
         changed = None

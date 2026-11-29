@@ -25,7 +25,7 @@ EXTENDS Naturals, Sequences
 
 CONSTANTS
   Bugs, MaxCrashes,
-  Autopublish  \* REVIEW_AUTOPUBLISH=1, as on the review server; FALSE is the known gap in README.md
+  Autopublish  \* REVIEW_AUTOPUBLISH=1, as on the review server
 
 Files == {"mp4", "jpg", "recipe", "drafts", "checks", "queue"}
 Pair == <<"mp4", "jpg">>
@@ -39,12 +39,10 @@ NoJournal == [on |-> FALSE, f |-> [x \in Files |-> 0], meta |-> FALSE]
 NoCut == [d |-> 0, r |-> 0]
 
 \* The order of one commit. promote_clip publishes the journal, replaces the
-\* pair, then each review file, then resolves the journal. Without
-\* REVIEW_AUTOPUBLISH, finish_render() journals the pair alone and writes the
-\* review files after it resolves (the known gap, README.md).
+\* pair, then each review file, then resolves the journal in either mode.
 Steps ==
   IF "noJournal" \in Bugs THEN Pair \o Review
-  ELSE IF "pairOnlyJournal" \in Bugs \/ ~Autopublish THEN <<"journal">> \o Pair \o <<"resolve">> \o Review
+  ELSE IF "pairOnlyJournal" \in Bugs THEN <<"journal">> \o Pair \o <<"resolve">> \o Review
   ELSE <<"journal">> \o Pair \o Review \o <<"resolve">>
 
 VARIABLES
@@ -142,7 +140,7 @@ Commit(j) ==
          g == cut[j].d
          last == k[j] = Len(Steps) IN
      /\ CASE step = "journal" ->
-               journal' = [on |-> TRUE, f |-> f, meta |-> "pairOnlyJournal" \notin Bugs /\ Autopublish]
+               journal' = [on |-> TRUE, f |-> f, meta |-> "pairOnlyJournal" \notin Bugs]
                /\ UNCHANGED f
           [] step = "resolve" -> journal' = NoJournal /\ UNCHANGED f
           \* del drafts[name]: the job's draft is applied, so none is pending.

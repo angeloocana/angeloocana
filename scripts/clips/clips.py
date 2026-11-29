@@ -150,13 +150,10 @@ def save_recipe(name, pieces):
 
 def finish_render(name, staged, updates, clips=None):
     if AUTOPUBLISH:
-        return promote_clip(MEDIA, name, *staged,
-                            review_updates={**updates, REVIEW_QUEUE: next_review_queue(clips)})
-    mp4 = promote_clip(MEDIA, name, *staged)
-    for path, data in updates.items():
-        write_json_atomic(path, data)
-    if clips is not None:
-        save_clips(clips)
+        updates = {**updates, REVIEW_QUEUE: next_review_queue(clips)}
+    mp4 = promote_clip(MEDIA, name, *staged, review_updates=updates)
+    if not AUTOPUBLISH and clips is not None:
+        save_clips(clips)  # First-time manual cuts register in the checkout, outside the media journal.
     return mp4
 
 

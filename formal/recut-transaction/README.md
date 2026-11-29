@@ -6,20 +6,21 @@ by `rebuild()` in `scripts/clips/clips.py`. It checks every order in which two r
 cut editor and a reader can interleave, with any process dying after any step.
 
 **The promise:** old-or-new **to readers that take the review lock**. Such a reader sees the
-clip's MP4, poster, recipe, pending draft, check and review queue as one whole edit or commit
-left them, never a mix. A newer cut, once
-it has landed, is never replaced by an older one. This is not atomic replacement of several files
-by the filesystem: a reader that skips the lock can still see a half-finished commit. The lock
-plus recovery-before-grant is what makes it look atomic.
+clip's MP4, poster, recipe, pending draft and check as one whole edit or commit left them, never
+a mix. The same journal covers the review queue when `REVIEW_AUTOPUBLISH=1`; otherwise the recut
+leaves the queue untouched. A newer cut, once it has landed, is never replaced by an older one.
+The filesystem does not replace several files atomically. A reader that skips the lock can still
+see a half-finished commit. A lock holder recovers any interrupted commit before it reads.
 
 **The harm when it breaks:** the review page or the publisher's snapshot pairs a new video with
 an old poster or an old recipe, and the publisher pushes it live; or a slow render overwrites a
 newer cut that Ângelo already approved.
 
 ```sh
-formal/recut-transaction/check.sh                  # all five runs, a few seconds; CI runs the same
-formal/recut-transaction/check.sh current          # one run with its full output
-formal/recut-transaction/check.sh staleRenderWins  # one historical bug, with its trace
+formal/recut-transaction/check.sh                       # all six runs; CI runs the same
+formal/recut-transaction/check.sh current               # with autopublish, full output
+formal/recut-transaction/check.sh currentNoAutopublish   # without autopublish, full output
+formal/recut-transaction/check.sh staleRenderWins        # one historical bug, with its trace
 ```
 
 The TLC version and hash are pinned in `formal/tlc.sh`, shared with `formal/review-release/`.
@@ -39,62 +40,40 @@ passes only when TLC exits with its violation status, 12, on the expected rule.
 One clip with six files, each holding the generation that wrote it (0 is the cut before any
 edit): `mp4`, `jpg`, `recipe` (`index/montages.json`), `drafts` (`index/cut-drafts.json`: the
 generation of the pending draft, 0 for none), `checks` (`index/cut-checks.json`) and `queue`
-(`work/review-queue.json`). Each is its own rename, in `finish_render()`'s order. A ghost
-variable, `want`, records every file as the last completed edit or commit left it, and the
-reader compares against it, so a recovery that drops only the pending draft also breaks the
-rule. In the model, two editor actions save distinct drafts and start rebuild jobs. The web
-server serializes its own cut actions (`cut-page.tsx:91–93`), but jobs in independent processes
-can overlap. Each job reads the cut under the lock, renders without it, takes the lock again,
+(`work/review-queue.json`, written only with autopublish). Each write is its own rename, in
+`finish_render()`'s order. A ghost variable, `want`, records every file as the last completed
+edit or commit left it. The reader compares against it, so a recovery that drops only the
+pending draft also breaks the rule. Two editor actions save distinct drafts and start rebuild
+jobs. The web server serializes its own cut actions (`cut-page.tsx:91–93`), but jobs in independent
+processes can overlap. Each job reads the cut under the lock, renders without it, takes the lock again,
 re-checks the cut and commits. The model reader checks all six files under the lock; the review
 page, cut page and publisher's snapshot read the files they need. Any process can die after any
 step, up to two deaths; the kernel then drops its flock, and the files and journal stay. Each
 step is one rename or one lock action.
 
-| Action | Code at the sync commit (`f635ba1`) |
+| Action | Code |
 |---|---|
 | `Acquire` | `review_io.py:121–137` `review_lock()`: flock, then `_recover_promotion()` before the caller runs |
 | `Recover` | `review_io.py:47–74` `_recover_journal()`: restore each backup, then clear the journal by one rename (`:74`) |
-| `EditorStart`, `Edit` | `cut-page.tsx:118–145` `saveCut()`: `saveDraft` and `loadCutInputs` under `withReviewLock`, then `rebuildClip(id, expected)` (`cuts.ts:246–249`) calls `clips.py rebuild-expected` (`clips.py:299–307`) |
-| `JobStart`, `Read` | `clips.py:452–457` `rebuild()`: `cut_inputs` and `require_cut(name, expected, cut)` under the lock |
-| `Rendered` | `clips.py:464` `with render_clip(pieces) as staged, review_lock(MEDIA)` |
-| `Check` | `clips.py:466` `require_cut(name, cut, cut_inputs(name, drafts))` |
-| `Commit` | `clips.py:151–154,469–475` `finish_render()` calls `review_io.py:77–118` `promote_clip()`: `pending.rename(journal)` (`:100`), the pair (`:104–105`), recipe, drafts (`del drafts[name]`), checks and queue (`:106–107`, in `review_updates` order), `journal.rename(... 'resolved')` (`:113`) |
+| `EditorStart`, `Edit` | `cut-page.tsx:118–145` `saveCut()`: `saveDraft` and `loadCutInputs` under `withReviewLock`, then `rebuildClip(id, expected)` (`cuts.ts:246–249`) calls `clips.py rebuild-expected` (`clips.py:296–304`) |
+| `JobStart`, `Read` | `clips.py:449–454` `rebuild()`: `cut_inputs` and `require_cut(name, expected, cut)` under the lock |
+| `Rendered` | `clips.py:461` `with render_clip(pieces) as staged, review_lock(MEDIA)` |
+| `Check` | `clips.py:463` `require_cut(name, cut, cut_inputs(name, drafts))` |
+| `Commit` | `clips.py:151–154,466–472` `finish_render()` passes the recipe, draft and check updates to `review_io.py:77–118` `promote_clip()` in both modes. With autopublish it adds the queue. `promote_clip()` publishes the journal (`:100`), replaces the pair (`:104–105`) and each update (`:106–107`), then resolves the journal (`:113`). |
 | `ReaderStart`, `ReaderRead` | `controller.tsx:59,66` and `publish-snapshot.ts:54`: the review page, cut page and publisher snapshot each use `withReviewLock()` (`app/content/review-io.ts:9–33`), which runs `review_io.py`'s `review_lock` (`:239–241`) |
 | `Die` | `os._exit`, SIGKILL or a crash after any step; `promote_clip`'s `except BaseException` rollback (`:114–116`) is not credited: the model assumes the worst, that the process just stops |
 
 **Left out:** the bytes of a render, ffmpeg failures (they throw before `promote_clip`), fsync and
 power loss (`_sync_path` is there for those; the model treats each rename as durable), the
 intake preview and approval (`preview_intake`, `approve_intake`: same journal, the private one in
-`work/`), `build`, `cut` and `montage` (the same commit, without a draft), and the intake check in
-`rebuild()`. One clip and two edits.
+`work/`), `build`, `cut` and `montage` (the same journal, without a draft), and the intake check in
+`rebuild()`. First-time manual `cut` still registers the new clip in the checkout's `clips.json`
+after the media journal resolves. That separate write is not part of the guarantee.
 
-**Bounds:** two draft generations, two process deaths. That run covers 8,422 distinct states in
-about a second. Four probes confirmed it is not vacuous: TLC reaches a reader running recovery
-after a death, a free lock with a half-promoted pair behind a journal, job 1 refused as stale once
-generation 2 landed, and generation 2 landing at all.
-
-## Known gap: without `REVIEW_AUTOPUBLISH=1`
-
-The boundary is the environment flag, not who runs it. With `REVIEW_AUTOPUBLISH=1` (the always-on
-review server on port 44144, and `clips.py` run with it set), `finish_render()` takes the journaled
-path. Without it (`npm run dev` in another checkout, whose web rebuilds inherit its environment
-through `runClips` in `app/content/cuts.ts`, or a hand-run `clips.py rebuild`, `build` or `cut`),
-`finish_render()` (`clips.py:155–160`) journals only the pair, then writes the recipe, draft and
-check after the journal resolves; it writes no queue. A death between them leaves the new pair
-with the old recipe and the draft still pending, and no journal to roll it back.
-
-`Autopublish = FALSE` in a scratch copy of the config models that path (no queue step) and breaks
-`ReadersSeeOldOrNew` in 14 states: journal, pair, resolve, then death before the recipe. Replayed
-on a real filesystem in a temporary media root: `rebuild('clip')` without the flag, killed when it
-writes the recipe, leaves `next-video` with the old recipe and the draft still pending, seen inside
-a fresh `review_lock`.
-
-It is real but small. Nothing on that path publishes: without the flag there is no review queue,
-and only the review server publishes. A rerun of the rebuild repairs it, since the draft is still
-pending. The obvious fix (pass `review_updates` there too) is not one line: `promote_clip` accepts
-only the canonical index paths, and `CutRebuildTest` patches `RECIPES`, `DRAFTS` and `CHECKS`
-elsewhere, so the fix fails `test_slow_cli_rebuild_cannot_overwrite_newer_edit` until the fixtures
-change. It is left open and reported, not fixed here.
+**Bounds:** one clip, two draft generations, two process deaths. TLC covers 8,422 distinct states
+with autopublish and 5,971 without it. Four probes on the autopublish run confirmed that TLC
+reaches a reader running recovery after a death, a free lock with a half-promoted pair behind a
+journal, job 1 refused as stale once generation 2 landed, and generation 2 landing at all.
 
 ## Counterexamples
 
@@ -121,9 +100,9 @@ resolved.
 3. Job 1 dies before the recipe is written.
 4. A reader takes the lock: the new pair, the old recipe, draft 1 still pending, the old queue.
 
-The fix passes the index files and the queue as `review_updates`, so the journal backs them up
-and recovery restores them (`clips.py:153–154`, `review_io.py:96–97,106–107`). Replayed in
-`test_clips.ClipRenderTest.test_active_rebuild_rolls_back_pair_index_and_queue_together`.
+The fix passes the index files and, when enabled, the queue as `review_updates`, so the journal
+backs them up and recovery restores them (`clips.py:151–154`, `review_io.py:89–97,106–107`).
+Replayed in both modes in `test_clips.ClipRenderTest.test_rebuild_rolls_back_pair_and_metadata_together`.
 
 **`staleRenderWins` breaks `NoStaleWin` (29 states).** This is `rebuild()` before `744ab48`: after
 the render it re-checked only a recipe-based rebuild, never a draft.
@@ -131,7 +110,7 @@ the render it re-checked only a recipe-based rebuild, never a draft.
 2. The editor saves draft 2; job 2 reads it, renders, re-checks and commits generation 2.
 3. Job 1 finishes its render, takes the lock and commits generation 1 over it.
 
-The fix is `require_cut(name, cut, cut_inputs(name, drafts))` after the render (`clips.py:466`).
+The fix is `require_cut(name, cut, cut_inputs(name, drafts))` after the render (`clips.py:463`).
 Replayed in `test_clips.CutRebuildTest.test_slow_cli_rebuild_cannot_overwrite_newer_edit` and
 `…test_web_rebuild_preserves_draft_when_only_recipe_changes_during_render`.
 
@@ -154,10 +133,11 @@ filesystem in a temporary media root, and dropped:
 - `noJournal`, without `pending.rename(journal)` and its resolve and rollback in `promote_clip`:
   `test_next_lock_recovers_pair…` fails (`False is not true`: no journal to recover from).
 - `pairOnlyJournal`, with `finish_render` promoting the pair alone and then writing the review
-  files: `test_active_rebuild_rolls_back…` fails. Its child dies just before replacing the queue,
-  after the recipe, draft and check are written, so a fresh lock-taker sees `next-video` with the
-  new index and the old queue instead of the whole old state. The model's shortest trace dies one
-  step earlier, before the recipe; both are deaths after the journal resolved.
+  files: `test_rebuild_rolls_back_pair_and_metadata_together` fails when it reads under the next lock.
+  With autopublish, the child dies before replacing the queue, after writing the recipe, draft and
+  check. Without autopublish, it dies before replacing the recipe, as in the model's shortest trace.
+  In both cases the journal has already resolved, so the next lock holder sees `next-video` instead
+  of `old-video`. With the fix, recovery restores all the old files and a manual retry creates no queue.
 - `staleRenderWins`, without the `require_cut` after the render: `test_web_rebuild_preserves_draft…`
   fails (`StaleCut not raised`: the stale web job promoted over the newer recipe), and
   `test_slow_cli_rebuild…` errors with `KeyError: 'clip'`. The newer job had already cleared the
@@ -171,6 +151,7 @@ With the code restored, all nine Python tests and the route test pass.
 
 ## When the model and the code disagree
 
-A failing `current` run prints its shortest trace. Replay it on a real filesystem in a temporary
-media root, as `test_clips.py` does: a child process with `os._exit` at the named step, then a
-fresh `review_lock` to look. If the code survives, the model is wrong. Fix the model, not the rule.
+Run the failing configuration by name to print its shortest trace. Replay it on a real filesystem
+in a temporary media root, as `test_clips.py` does: a child process with `os._exit` at the named
+step, then a fresh `review_lock` to look. If the code survives, the model is wrong. Fix the model,
+not the rule.
