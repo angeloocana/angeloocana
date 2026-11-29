@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # Model-check the recut transaction (scripts/clips/review_io.py, rebuild in scripts/clips/clips.py) with a pinned TLC.
-#   formal/recut-transaction/check.sh         every rule holds on the current code, and each historical
-#                                             transition still breaks its rule (the check can fail)
-#   formal/recut-transaction/check.sh <bug>   one of those runs, printing its trace: current or a bug name
+#   formal/recut-transaction/check.sh         rules hold in both modes; historical transitions break them
+#   formal/recut-transaction/check.sh <run>   print one run: current, currentNoAutopublish or a bug name
 # The same command runs locally and in CI (.github/workflows/formal.yml). Needs Java 11 or later
 # (JAVA overrides `java`); the jar is pinned in ../tlc.sh, downloaded once and checked against its hash.
 set -euo pipefail
@@ -24,17 +23,19 @@ expected() {
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 
-# run <current|bug> <print the trace?>
+# run <name> <print the trace?>
 run() {
   local name=$1 dir=$work/$1 rule='' status
   mkdir -p "$dir"
   cp "$here/RecutTransaction.tla" "$dir/"
-  if [[ $name == current ]]; then
-    cp "$here/RecutTransaction.cfg" "$dir/"
-  else
-    rule=$(expected "$name") || { echo "Unknown run: $name (current, ${bugs[*]})" >&2; exit 2; }
-    sed -e "s/Bugs = {}/Bugs = {\"$name\"}/" "$here/RecutTransaction.cfg" > "$dir/RecutTransaction.cfg"
-  fi
+  case $name in
+    current) cp "$here/RecutTransaction.cfg" "$dir/" ;;
+    currentNoAutopublish)
+      sed 's/Autopublish = TRUE/Autopublish = FALSE/' "$here/RecutTransaction.cfg" > "$dir/RecutTransaction.cfg" ;;
+    *)
+      rule=$(expected "$name") || { echo "Unknown run: $name (current, currentNoAutopublish, ${bugs[*]})" >&2; exit 2; }
+      sed -e "s/Bugs = {}/Bugs = {\"$name\"}/" "$here/RecutTransaction.cfg" > "$dir/RecutTransaction.cfg" ;;
+  esac
   set +e
   (cd "$dir" && "$java" -XX:+UseParallelGC -cp "$jar" tlc2.TLC -workers "${TLC_WORKERS:-1}" -deadlock \
     -metadir "$dir/states" -config RecutTransaction.cfg RecutTransaction.tla) > "$dir/tlc.out" 2>&1
@@ -43,13 +44,13 @@ run() {
   if [[ $2 == yes ]]; then
     grep -vE '^(@!@|Progress\(|Starting\.\.\.|Implied-temporal|Computing initial|Finished computing|Checking [0-9]+ invariants)' "$dir/tlc.out"
   fi
-  if [[ $name == current ]]; then
+  if [[ -z $rule ]]; then
     if [[ $status -ne 0 ]] || ! grep -q 'Model checking completed. No error has been found.' "$dir/tlc.out"; then
       grep -E '^Error' "$dir/tlc.out" >&2 || true
-      echo "FAIL current: a rule breaks (or TLC failed). Trace: $0 current" >&2
+      echo "FAIL $name: a rule breaks (or TLC failed). Trace: $0 $name" >&2
       return 1
     fi
-    echo "PASS current: every rule holds ($(grep -oE '[0-9]+ distinct states found, 0 states left' "$dir/tlc.out" | cut -d' ' -f1) distinct states)."
+    echo "PASS $name: every rule holds ($(grep -oE '[0-9]+ distinct states found, 0 states left' "$dir/tlc.out" | cut -d' ' -f1) distinct states)."
   elif [[ $status -eq 12 ]] && grep -q "Invariant $rule is violated" "$dir/tlc.out"; then
     echo "PASS $name: breaks $rule, as it did in the code."
   else
@@ -62,6 +63,6 @@ if [[ $# -gt 0 ]]; then
   run "$1" yes
 else
   failed=0
-  for name in current "${bugs[@]}"; do run "$name" no || failed=1; done
+  for name in current currentNoAutopublish "${bugs[@]}"; do run "$name" no || failed=1; done
   exit $failed
 fi
