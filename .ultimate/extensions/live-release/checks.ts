@@ -7,6 +7,7 @@ import type { Receipt } from './receipt.ts'
 const exec = promisify(execFile)
 const SITE = 'https://angeloocana.com'
 const CHECK = 'Workers Builds: angeloocana'
+const CLOUDFLARE_WORKERS_APP_ID = 85455
 const HOME_ROUTES = ['/', '/pt/']
 export const isCommit = (sha: string) => /^[0-9a-f]{40}$/.test(sha)
 
@@ -54,10 +55,16 @@ export function releaseProbe(fetchPage = fetch, gh = readGh) {
         }
         case 'build': {
           const endpoint = `repos/${GITHUB_REPO}/commits/${sha}/check-runs?filter=latest&per_page=100`
-          type Check = { id: number; name: string; status: string; conclusion: string | null }
+          type Check = {
+            id: number
+            name: string
+            status: string
+            conclusion: string | null
+            app?: { id: number } | null
+          }
           const { check_runs } = JSON.parse(await gh(endpoint, signal)) as { check_runs: Check[] }
           const check = check_runs
-            .filter((run) => run.name === CHECK)
+            .filter((run) => run.name === CHECK && run.app?.id === CLOUDFLARE_WORKERS_APP_ID)
             .sort((a, b) => b.id - a.id)[0]
           if (!check || check.status !== 'completed') {
             return { receipt: waiting('Waiting for Workers Builds.'), next: 'build' }

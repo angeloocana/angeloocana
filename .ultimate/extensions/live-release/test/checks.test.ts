@@ -5,11 +5,17 @@ import { releaseProbe } from '../checks.ts'
 const past = '2b8eee52a366805210dec0e875adb54280c0af83'
 const fake = 'a'.repeat(40)
 const signal = new AbortController().signal
-const check = (id: number, conclusion: string, name = 'Workers Builds: angeloocana') => ({
+const check = (
+  id: number,
+  conclusion: string,
+  name = 'Workers Builds: angeloocana',
+  appId = 85455,
+) => ({
   id,
   name,
   status: 'completed',
   conclusion,
+  app: { id: appId },
 })
 const checkRuns = (...checks: unknown[]) => JSON.stringify({ check_runs: checks })
 const home = (sha: string) =>
@@ -68,6 +74,7 @@ test('a past master landing becomes live only when both pages serve its exact co
 test('an unpushed or failed commit cannot reach the production check', async () => {
   let pushed = false
   let builds = 0
+  let deployedCheckPresent = false
   const probe = releaseProbe(
     async (input) => {
       assert.equal(new URL(String(input)).host, 'api.github.com')
@@ -76,9 +83,9 @@ test('an unpushed or failed commit cannot reach the production check', async () 
     async () => {
       builds++
       return checkRuns(
-        check(1, 'success'),
+        check(4, 'success', 'Workers Builds: angeloocana', 1),
         check(3, 'success', 'Workers Builds: another-site'),
-        check(2, 'failure'),
+        ...(deployedCheckPresent ? [check(1, 'success'), check(2, 'failure')] : []),
       )
     },
   )
@@ -89,8 +96,12 @@ test('an unpushed or failed commit cannot reach the production check', async () 
   pushed = true
   const found = await probe(fake, 'push', signal)
   assert.equal(found.next, 'build')
-  const failed = await probe(fake, found.next, signal)
+  const waiting = await probe(fake, found.next, signal)
+  assert.equal(waiting.receipt.state, 'waiting')
+  assert.equal(waiting.next, 'build')
+  deployedCheckPresent = true
+  const failed = await probe(fake, waiting.next, signal)
   assert.equal(failed.receipt.state, 'build failed')
   assert.equal(failed.next, undefined)
-  assert.equal(builds, 1)
+  assert.equal(builds, 2)
 })

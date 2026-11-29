@@ -1,3 +1,4 @@
+import { realpath } from 'node:fs/promises'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import {
@@ -100,10 +101,16 @@ const Verify = defineTask<
     }, ctx),
 })
 
-type Landing = ReceiptEntryData & { target: string }
+type Landing = ReceiptEntryData & { target: string; lander: ConversationId }
+type WorkspaceReads = {
+  git(cwd: string, ...args: string[]): Promise<string>
+  doc: ConversationDocToken<{ landerConversations: Record<string, ConversationId> }>
+}
 type Host = {
   ultimateRoot: string
+  projectRoot: string
   doc(kind: string): ConversationDocToken<JsonObject> | undefined
+  need(api: { name: string; service?: WorkspaceReads }): WorkspaceReads
   react(
     name: string,
     events: readonly { name: string }[],
@@ -114,13 +121,19 @@ type Host = {
 
 export default async function liveRelease(host: Host) {
   const api = pathToFileURL(join(host.ultimateRoot, 'extensions/workspaces/api.ts')).href
-  const { SubmissionLanded } = await import(/* @vite-ignore */ api)
+  const { SubmissionLanded, WorkspacesApi } = await import(/* @vite-ignore */ api)
+  const workspaces = host.need(WorkspacesApi)
+  const source = await realpath(
+    await workspaces.git(host.projectRoot, 'rev-parse', '--show-toplevel'),
+  )
   host.react(
     'verify',
     [SubmissionLanded],
     async (tx, { at, data }) => {
-      const { target, sha, submission } = data
+      const { target, sha, submission, lander } = data
       if (target !== 'master' || !isCommit(sha)) return
+      const index = await tx.doc(workspaces.doc, ROOT_CONVERSATION_ID)
+      if (index.landerConversations[source] !== lander) return
       const standing = host.doc('ultimate.standing-agents')
       const ultimate = standing && (await tx.doc(standing, ROOT_CONVERSATION_ID)).ultimate
       if (typeof ultimate !== 'number') return
