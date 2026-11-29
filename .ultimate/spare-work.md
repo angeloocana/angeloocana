@@ -24,7 +24,7 @@ file pauses dispatches here.
   wait for the row to settle), or drop it from the WebKit pass if it proves nothing there. Small.
 - [x] a4491c2 (#42933, 14 copy keys, unused exports, 1 CSS rule) Dead code sweep: unused exports, CSS rules no page uses, copy keys nothing reads (`app/copy.ts`), helpers left
   after the hardening series. Delete only what nothing imports; keep the build, budget and media checks green. Small.
-- [~] #43799 Build the re-cut fix assessed in #43525 (decided 1a): one `promote_clip` call journals recipe, draft and check in both modes (queue only with `REVIEW_AUTOPUBLISH`); tests get a real `index/` layout via a fresh `clips` module; the recut model passes in both modes and CI runs both. Small; `sol` is fine.
+- [x] a66d6ed (#43799, model passes in both modes) Build the re-cut fix assessed in #43525 (decided 1a): one `promote_clip` call journals recipe, draft and check in both modes (queue only with `REVIEW_AUTOPUBLISH`); tests get a real `index/` layout via a fresh `clips` module; the recut model passes in both modes and CI runs both. Small; `sol` is fine.
 - [x] assessed in #43525: Re-cut gap from #35555: without `REVIEW_AUTOPUBLISH=1`, `finish_render` journals only the MP4/poster pair. The
   obvious fix broke `test_slow_cli_rebuild_cannot_overwrite_newer_edit`, whose fixtures point the index files at
   other paths. Assess first: what a real fix costs, and the cleanest way to make those fixtures use real paths. Run on
