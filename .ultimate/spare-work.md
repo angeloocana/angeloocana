@@ -19,7 +19,7 @@ file pauses dispatches here.
 - [x] f2f63c4 (#42064, browser suite 57 s → 38 s) Leaner tests: measure `npm test` and `npm run test:browser` (14 s and 72 s today), then cut setup waste in the
   three slowest files without dropping any behaviour, security, privacy or past-bug check. Small; measure before and
   after.
-- [~] #42673 Flaky browser test: the WebKit wheel case "leaves the row where a sideways wheel took it while a #clip-… waits
+- [x] a2a8d18 (#42673, 5/5 WebKit + Chromium) Flaky browser test: the WebKit wheel case "leaves the row where a sideways wheel took it while a #clip-… waits
   for the clips" fails on macOS wheel inertia (#37403's report). Make it deterministic (scroll by a set amount, or
   wait for the row to settle), or drop it from the WebKit pass if it proves nothing there. Small.
 - [ ] Dead code sweep: unused exports, CSS rules no page uses, copy keys nothing reads (`app/copy.ts`), helpers left
