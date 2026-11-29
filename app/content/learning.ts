@@ -5,7 +5,7 @@
 
 import type { Lang } from '../copy.ts'
 
-export type Item = { title: string; body?: string; url?: string }
+type Item = { title: string; body?: string; url?: string }
 
 type Words = { title?: string; meta?: string; body?: string; items?: Item[] }
 
@@ -26,7 +26,7 @@ export type Study = {
   pt?: Words
 }
 
-export const LEARNING: Study[] = [
+const LEARNING: Study[] = [
   {
     id: 'unip',
     title: 'UNIP',

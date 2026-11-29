@@ -17,7 +17,7 @@ export function Cursor() {
   )
 }
 
-export function SocialLinks(handle: Handle<{ class: string; t: Copy['links'] }>) {
+function SocialLinks(handle: Handle<{ class: string; t: Copy['links'] }>) {
   return () => (
     <div class={`links ${handle.props.class}`}>
       <a class="link-email" href={`mailto:${SITE.email}`} data-cursor="none">

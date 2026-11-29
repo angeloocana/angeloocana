@@ -61,12 +61,12 @@ function readJson<T>(file: string, fallback: T): T {
 const num = (value: unknown, fallback: number) => (typeof value === 'number' && Number.isFinite(value) ? value : fallback)
 const round = (value: number) => Math.round(value * 1000) / 1000
 
-export function toPiece(raw: RawPiece): Piece {
+function toPiece(raw: RawPiece): Piece {
   if (raw[0] === 'img') return { kind: 'img', path: String(raw[1]), secs: num(raw[2], 1.2), cx: num(raw[3], 0.5), zoomIn: Boolean(raw[4]) }
   return { kind: 'vid', path: String(raw[1]), start: num(raw[2], 0), secs: num(raw[3], 6), cx: num(raw[4], 0.5), zoom: num(raw[5], 1), cy: num(raw[6], 0.5) }
 }
 
-export function toRaw(piece: Piece): RawPiece {
+function toRaw(piece: Piece): RawPiece {
   if (piece.kind === 'img') return ['img', piece.path, round(piece.secs), round(piece.cx), piece.zoomIn ? 1 : 0]
   let raw: RawPiece = ['vid', piece.path, round(piece.start), round(piece.secs), round(piece.cx)]
   if (piece.zoom !== 1 || piece.cy !== 0.5) raw.push(round(piece.zoom), round(piece.cy))

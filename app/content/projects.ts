@@ -12,7 +12,7 @@ import { cardsFor, type Study } from './learning.ts'
 export const GITHUB = SOCIALS.find((s) => s.id === 'github')!.url
 const GH = GITHUB
 
-export const PROJECTS: Study[] = [
+const PROJECTS: Study[] = [
   {
     id: 'gatsby-plugin-i18n',
     title: 'gatsby-plugin-i18n',

@@ -6,11 +6,11 @@
 
 import type { Lang } from '../copy.ts'
 
-export type Highlight = { title: string; body: string; url?: string }
+type Highlight = { title: string; body: string; url?: string }
 
 type Words = { chapter?: string; role?: string; place?: string; built?: string; highlights?: Highlight[] }
 
-export type Job = {
+type Job = {
   id: string
   company: string
   /** A shorter name for the intro's list of jobs, when the full one doesn't fit on a line there. */

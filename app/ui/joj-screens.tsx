@@ -4,7 +4,7 @@ import type { Handle } from 'remix/component'
 // instead of showing a cropped screenshot. Sizes use container units: they scale with the device.
 
 /** The 8 x 8 board in its starting position: black on the top row, white on the bottom row. */
-export function JojBoard() {
+function JojBoard() {
   return () => (
     <div class="jd-board" data-joj-demo aria-hidden="true">
       {/* the squares are a CSS checkerboard; the demo (ui/public/joj-demo.tsx) adds one cell per square

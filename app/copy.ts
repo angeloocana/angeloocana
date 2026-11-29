@@ -45,7 +45,7 @@ const en = {
     tiles: {
       label: 'A little of everything',
       career: { kicker: 'Career', now: '2021–now', role: 'Team lead', since: (count: number, since: string) => `${count} jobs since ${since}` },
-      build: { kicker: 'Projects', title: 'track2.fit · Jump Over Jump', body: 'My own apps, end to end.', t2f: 'Workout tracker', joj: 'Board game' },
+      build: { kicker: 'Projects', body: 'My own apps, end to end.', t2f: 'Workout tracker', joj: 'Board game' },
       life: { kicker: 'Outside work', count: (count: number) => `${count} videos` },
     },
     onInstagram: 'Watch the full video on Instagram',
@@ -54,7 +54,6 @@ const en = {
   },
   // the clips row, after the projects
   outside: {
-    label: 'Outside work',
     kicker: 'Outside work',
     title: ['Life off the ', 'keyboard', '.'],
     body: (count: number) => `${count} short videos: cold water, weights, wood, snow and trails. Most link to the full post on Instagram.`,
@@ -80,7 +79,6 @@ const en = {
   links: { elsewhere: 'Find me', email: 'Email', newTab: 'opens in a new tab' },
   t2f: {
     kickerFirst: 'Personal projects · track2.fit',
-    kicker: 'track2.fit',
     // the row's first card: what it is and where it runs (the cards after it take one thing each)
     intro: { title: 'Train hard. Log easy.', body: 'A workout tracker I design and build end to end, on iPhone, Apple Watch, iPad, Android phones and the web.' },
     cards: {
@@ -110,7 +108,6 @@ const en = {
   },
   joj: {
     kickerFirst: 'Personal projects · Jump Over Jump',
-    kicker: 'Jump Over Jump',
     title: ['Make your ', 'next leap.'],
     body: 'Like checkers, but nobody gets captured. Hop over any piece, chain your jumps and get all eight pieces across, in any browser.',
     title2: 'Hand-coded in 2014. Rebuilt with AI in 2026.',
@@ -150,19 +147,12 @@ const en = {
     room: { copied: 'Room link copied', you: 'You', friend: 'Friend' },
     learn: ['4 lessons', '30 languages', 'Works offline', '3D board', 'Light & dark'],
     desktop: 'Jump Over Jump in a desktop browser',
-    desktopAlt: 'Jump Over Jump: the board mid-game, with the headline Make your next leap',
     iphone: 'Jump Over Jump on iPhone',
-    iphoneAlt: 'Jump Over Jump on a phone',
-    android: 'Jump Over Jump on Android',
-    androidAlt: 'Jump Over Jump on an Android phone',
   },
   reel: {
     kicker: 'Behind the scenes',
     title: ['Twelve years of ', 'rewrites.'],
     body: 'Every time I wanted to learn a language, I rebuilt the same little game.',
-    earlier: 'Earlier versions',
-    later: 'Later versions',
-    label: 'Versions of Jump Over Jump, 2014 to 2026',
     logoAlt: 'The old Jump Over Jump logo',
     boardAlt: 'The 2016 board, bright green and teal',
     neuralAlt: 'Choosing a Neural opponent in the 2026 version',
@@ -254,12 +244,10 @@ const en = {
     moreTech: (n: number) => `+${n} more`,
     /** the same tag once pressed: folds them again */
     lessTech: 'Show fewer',
-    highlights: 'Highlights',
     jump: 'Jump to a company',
   },
   // the row after the career: school, courses, languages (content/learning.ts)
   learning: {
-    label: 'Learning',
     kicker: 'Education · courses · languages',
     title: ['Never stopped ', 'learning', '.'],
     body: 'School and college around São Paulo, courses ever since, and the languages I speak.',
@@ -273,7 +261,6 @@ const en = {
     other: { en: 'In English', pt: 'In Portuguese' } as Record<Lang, string>,
     back: 'All posts',
     readIn: 'Leia em português',
-    published: 'Published',
     watch: 'Watch on YouTube',
     loadVideo: 'Play the video (loads YouTube)',
   },
@@ -315,14 +302,13 @@ const pt: Copy = {
     tiles: {
       label: 'Um pouco de tudo',
       career: { kicker: 'Carreira', now: '2021–hoje', role: 'Líder técnico', since: (count: number, since: string) => `${count} trabalhos desde ${since}` },
-      build: { kicker: 'Projetos', title: 'track2.fit · Jump Over Jump', body: 'Meus apps, de ponta a ponta.', t2f: 'App de treino', joj: 'Jogo de tabuleiro' },
+      build: { kicker: 'Projetos', body: 'Meus apps, de ponta a ponta.', t2f: 'App de treino', joj: 'Jogo de tabuleiro' },
       life: { kicker: 'Fora do trabalho', count: (count: number) => `${count} vídeos` },
     },
     onInstagram: 'Ver o vídeo completo no Instagram',
     motion: { pause: 'Pausar animações', play: 'Retomar animações' },
   },
   outside: {
-    label: 'Fora do trabalho',
     kicker: 'Fora do trabalho',
     title: ['A vida longe do ', 'teclado', '.'],
     body: (count: number) => `${count} vídeos curtos: água gelada, pesos, madeira, neve e trilhas. A maioria leva ao post completo no Instagram.`,
@@ -345,7 +331,6 @@ const pt: Copy = {
   links: { elsewhere: 'Onde me encontrar', email: 'E-mail', newTab: 'abre em uma nova aba' },
   t2f: {
     kickerFirst: 'Projetos pessoais · track2.fit',
-    kicker: 'track2.fit',
     intro: { title: 'Treine pesado. Registre fácil.', body: 'Um app de treino que eu desenho e construo de ponta a ponta, no iPhone, Apple Watch, iPad, celulares Android e na web.' },
     cards: {
       phone: { title: 'Ele já sabe o que vem depois.', body: 'Sugere o próximo treino, preenche pesos e repetições e registra séries inteiras a partir de uma frase.' },
@@ -372,7 +357,6 @@ const pt: Copy = {
   },
   joj: {
     kickerFirst: 'Projetos pessoais · Jump Over Jump',
-    kicker: 'Jump Over Jump',
     title: ['Faça o seu ', 'próximo salto.'],
     body: 'Como damas, mas ninguém é capturado. Pule qualquer peça, encadeie saltos e leve suas oito peças até o outro lado, em qualquer navegador.',
     title2: 'Programado à mão em 2014. Refeito com IA em 2026.',
@@ -411,19 +395,12 @@ const pt: Copy = {
     room: { copied: 'Link da sala copiado', you: 'Você', friend: 'Amigo' },
     learn: ['4 lições', '30 idiomas', 'Funciona offline', 'Tabuleiro 3D', 'Claro e escuro'],
     desktop: 'Jump Over Jump no navegador do computador',
-    desktopAlt: 'Jump Over Jump: o tabuleiro no meio de uma partida',
     iphone: 'Jump Over Jump no iPhone',
-    iphoneAlt: 'Jump Over Jump no celular',
-    android: 'Jump Over Jump no Android',
-    androidAlt: 'Jump Over Jump em um celular Android',
   },
   reel: {
     kicker: 'Bastidores',
     title: ['Doze anos de ', 'reescritas.'],
     body: 'Toda vez que eu queria aprender uma linguagem, refazia o mesmo joguinho.',
-    earlier: 'Versões anteriores',
-    later: 'Versões seguintes',
-    label: 'Versões do Jump Over Jump, de 2014 a 2026',
     logoAlt: 'O logo antigo do Jump Over Jump',
     boardAlt: 'O tabuleiro de 2016, verde-limão e azul-petróleo',
     neuralAlt: 'Escolhendo um oponente neural na versão de 2026',
@@ -508,11 +485,9 @@ const pt: Copy = {
     tech: 'Tecnologias',
     moreTech: (n: number) => `+${n}`,
     lessTech: 'Mostrar menos',
-    highlights: 'Destaques',
     jump: 'Ir para uma empresa',
   },
   learning: {
-    label: 'Estudos',
     kicker: 'Estudos · cursos · idiomas',
     title: ['Nunca parei de ', 'aprender', '.'],
     body: 'Escola e faculdade na Grande São Paulo, cursos desde então e os idiomas que falo.',
@@ -526,7 +501,6 @@ const pt: Copy = {
     other: { en: 'Em inglês', pt: 'Em português' },
     back: 'Todos os posts',
     readIn: 'Read in English',
-    published: 'Publicado em',
     watch: 'Ver no YouTube',
     loadVideo: 'Tocar o vídeo (carrega o YouTube)',
   },

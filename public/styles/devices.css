@@ -38,7 +38,7 @@
 .dev-watch { filter: drop-shadow(0 16px 22px rgb(0 0 0 / 0.55)); }
 /* display: x40 y130.75 w120 h146.5, radius 31 (in the 200 x 400 drawing) */
 .dev-watch .dev-screen { left: 20%; top: 32.69%; width: 60%; height: 36.625%; border-radius: 25.8% / 21.2%; background: #000; }
-.dev-watch .dev-screen img, .dev-watch .dev-screen video { object-fit: cover; object-position: center; }
+.dev-watch .dev-screen img { object-fit: cover; object-position: center; }
 /* a curved-glass glare across the face */
 .watch-glare { position: absolute; z-index: 3; left: 16%; top: 30.5%; width: 68%; height: 41%; border-radius: 29.4% / 24.4%; pointer-events: none; background: linear-gradient(135deg, rgb(255 255 255 / 0.13), rgb(255 255 255 / 0.03) 30%, transparent 46%); }
 .dev-wear .dev-screen { left: 17%; top: 33.5%; width: 66%; height: 33%; border-radius: 50%; }

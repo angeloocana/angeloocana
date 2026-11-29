@@ -70,7 +70,7 @@ export function setUpClips(signal: AbortSignal, media: Media) {
 
 // Starred clips stay first. The rest are dealt again on every visit: the strongest clips (data-score)
 // still lead, with a little chance mixed in, and a category waits until two others have had a turn.
-export function shuffle(track: HTMLElement) {
+function shuffle(track: HTMLElement) {
   let clips = [...track.querySelectorAll<HTMLElement>('[data-cat]')]
   let fixed = clips.filter((c) => c.dataset.star && c.dataset.star !== '0')
   let rest = clips.filter((c) => !fixed.includes(c))

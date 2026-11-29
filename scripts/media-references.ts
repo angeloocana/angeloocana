@@ -11,7 +11,7 @@ const SITE = 'https://angeloocana.com'
 const SITE_HOSTS = ['angeloocana.com', 'www.angeloocana.com']
 const TEXT_FILE = /\.(?:html|js|json|css|xml|svg|txt)$|(?:^|\/)_(?:headers|redirects)$/
 
-export type EmittedFile = { file: string; text: string }
+type EmittedFile = { file: string; text: string }
 
 /** Every text file in the built site, copied from public/ or rendered. */
 export async function readEmittedText(dir: string): Promise<EmittedFile[]> {
