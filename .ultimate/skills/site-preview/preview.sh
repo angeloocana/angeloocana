@@ -26,14 +26,15 @@ port_taken() {
 }
 
 check() {
-  local port=$1 base fail=0 c
+  local port=$1 base fail=0 c head
   base=$(url "$port")
   for path in / /pt/; do
     c=$(code "$base$path")
     echo "$c $base$path"
     [ "$c" = 200 ] || fail=1
   done
-  if curl -s -D - -o /dev/null -m 10 "$base/" | grep -qi '^content-security-policy:'; then
+  head=$(curl -s -D - -o /dev/null -m 10 "$base/" || true)
+  if grep -qi '^content-security-policy:' <<<"$head"; then
     echo "CSP header present on /"
   else
     echo "CSP header missing on /"; fail=1
