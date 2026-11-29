@@ -6,7 +6,7 @@ file pauses dispatches here.
 
 ## On each fire
 
-1. Start one coordinator branch on the family the message names (`lead` or `sol`; agents can't use Gemini) for the first unchecked item
+1. Start one coordinator branch on the family the message names (`lead`, `sol` or `neon`; never `sol` for security or auth) for the first unchecked item
    below, and mark it `[~] #<branch>`. Never put Codex (`sol`) on security or auth work.
 2. Follow the machine-wide load rule (`uptime` before starting).
 3. Each item is one branch, sized small or assess-first as written. Landing follows AGENTS.md: every landing deploys
