@@ -16,7 +16,7 @@ file pauses dispatches here.
 
 ## Backlog
 
-- [ ] Dependency advisory: check whether a Remix / `@remix-run/test` release now clears GHSA-g7r4-m6w7-qqqr (needs esbuild 0.28.1+; #29302 found 3.3.0 did not). If one does, update within the declared range and run typecheck, both test suites and build; if not, record the date checked here. No overrides outside Remix's range. Small; `sol` is fine.
+- [~] #44215 Dependency advisory: check whether a Remix / `@remix-run/test` release now clears GHSA-g7r4-m6w7-qqqr (needs esbuild 0.28.1+; #29302 found 3.3.0 did not). If one does, update within the declared range and run typecheck, both test suites and build; if not, record the date checked here. No overrides outside Remix's range. Small; `sol` is fine.
 - [ ] Posts accessibility pass: run axe in Chromium and WebKit on the built `dist/` for five posts, a tutorial, the 404 pages and the Redux Saga deck. Fix only what changes nothing visitors see (labels, landmarks, heading order in markup); anything visible goes back as an assessment for Ângelo. Small.
 - [ ] Redux Saga deck CSP: the deck is the one page without a policy. #29302 found a deck-only policy that worked (exact Remark URL with its integrity pin, its CSS and font hosts, hashes for its inline boot script and styles). Assess first whether to enforce it, with the browser proof it still advances slides. Security: run on `lead`, never `sol`.
 - [x] f2f63c4 (#42064, browser suite 57 s → 38 s) Leaner tests: measure `npm test` and `npm run test:browser` (14 s and 72 s today), then cut setup waste in the
