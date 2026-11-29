@@ -623,6 +623,8 @@ function* logErrors() {
         highlightLanguage: 'javascript',
         highlightStyle: 'vs2015',
       });
+      // The slides are the page's main content, for screen reader landmark navigation.
+      document.querySelector('.remark-slides-area').setAttribute('role', 'main');
     </script>
   </body>
 </html>
