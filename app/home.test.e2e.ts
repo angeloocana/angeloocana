@@ -277,10 +277,15 @@ describe('home page in a browser', () => {
     await page.route('**/data/clips.json', async (route) => { await held; await route.continue() })
     await open(page, '/#clip-h-ice')
     let track = page.locator('#outside [data-rail-track]')
-    await track.hover()
-    await page.mouse.wheel(687, 0)
-    await page.waitForFunction(() => document.querySelector<HTMLElement>('#outside [data-rail-track]')!.scrollLeft > 400)
+    // Send the wheel input, then apply its scroll without WebKit's momentum. Stop on a starred
+    // clip so snap keeps the same position when the unstarred clips are shuffled.
+    await track.evaluate((el) => {
+      let left = document.getElementById('clip-h-iron')!.offsetLeft - (el.firstElementChild as HTMLElement).offsetLeft
+      el.dispatchEvent(new WheelEvent('wheel', { deltaX: left - el.scrollLeft, bubbles: true }))
+      el.scrollTo({ left, behavior: 'instant' })
+    })
     let left = await resting(page, 'outside')
+    assert.equal(await firstCard(page, 'outside'), 'clip-h-iron')
     release()
     await allClips(page)
     let after = await resting(page, 'outside')
