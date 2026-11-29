@@ -121,6 +121,8 @@ Clip tools (cut, montage, contact sheets, Instagram links) are in `scripts/clips
   `npm run build` and `npx wrangler@4.151.1 deploy` on Cloudflare (Node from `.node-version`); the result
   shows as a "Workers Builds" check on the commit. Builds for other branches are off, so a PR never
   deploys. Settings: Cloudflare dashboard → Workers & Pages → angeloocana → Settings → Builds.
+  New master landings get a live release card in @ultimate. It checks GitHub first, then verifies the commit
+  stamped by Workers Builds on `/` and `/pt/`. A green build alone does not mark the release live.
 - Domain registered at GoDaddy; DNS on Cloudflare (nameservers `brit`/`duke.ns.cloudflare.com`), with
   "Always Use HTTPS" on.
 - The old Gatsby site is still on Netlify (project `angeloocana.com`, builds skipped by `netlify.toml`). Its

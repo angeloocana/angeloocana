@@ -20,9 +20,9 @@ const tones = {
 const states: Record<ReceiptState, { tone: Tone; label: string }> = {
   checking: { tone: 'pending', label: 'checking push' },
   'not pushed': { tone: 'stopped', label: 'not pushed' },
-  waiting: { tone: 'pending', label: 'building' },
+  waiting: { tone: 'pending', label: 'waiting for build' },
   'build failed': { tone: 'failed', label: 'build failed' },
-  'build passed': { tone: 'pending', label: 'build passed · going live' },
+  'build passed': { tone: 'pending', label: 'build passed' },
   live: { tone: 'live', label: 'live' },
   'timed out': { tone: 'stopped', label: 'timed out' },
   stopped: { tone: 'stopped', label: 'stopped' },
