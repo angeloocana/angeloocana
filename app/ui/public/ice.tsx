@@ -34,6 +34,7 @@ export const Ice = clientEntry(import.meta.url, function Ice(handle: Handle) {
     let started = false
     let idle = 0
     let loaded = document.readyState === 'complete'
+    let pause = 2000
     let start = async () => {
       idle = 0
       if (started || signal.aborted) return
@@ -41,15 +42,27 @@ export const Ice = clientEntry(import.meta.url, function Ice(handle: Handle) {
       if (off()) return showOff()
       started = true
       let on = false
+      let mountIce
       try {
-        let { mountIce } = await import('./ice-gl.ts')
+        ;({ mountIce } = await import('./ice-gl.ts'))
+      } catch {
+        // a dropped chunk (a flaky phone network): the frost shows, and the sheet is tried again after a pause
+        // that doubles each time, as whenNear does for the games
+        started = false
+        if (signal.aborted) return
+        showOff()
+        setTimeout(check, pause)
+        pause *= 2
+        return
+      }
+      try {
         if (signal.aborted) return
         // paused or reduced while the code downloaded: still no WebGL, and the watching goes on, so the motion
         // coming back starts it over
         if (off()) { started = false; return showOff() }
         watch.disconnect()
         on = await mountIce(ice, signal)
-      } catch {}
+      } catch {} // WebGL that throws while mounting stays off: the CSS frost is its fallback
       if (signal.aborted) return
       if (on) delete root.dataset.ice
       else root.dataset.ice = 'off'

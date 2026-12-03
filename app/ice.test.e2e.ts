@@ -158,3 +158,34 @@ it('recovers a fractional early wake through the mounted timer and RAF, without 
   assert.equal(result.afterResume, 1, 'an overdue swim starts on return')
   assert.equal(result.pendingAfterAbort, false, 'no callback survives teardown')
 })
+
+it('tries the sheet again after its code fails to download', async (t) => {
+  let page = await t.serve(await serveDist())
+  let { entry, gl } = await iceFixture(page)
+  let requests = 0
+  await page.route((url) => url.pathname === gl, (route) => requests++ === 0 ? route.abort() : route.fulfill({
+    contentType: 'text/javascript',
+    body: 'export const mountIce = (canvas) => { canvas.dataset.mounts = +(canvas.dataset.mounts || 0) + 1; return true }',
+  }))
+  let result = await page.evaluate(async (entry) => {
+    let { Ice } = await import(entry) as typeof import('./ui/public/ice.tsx')
+    let root = document.documentElement
+    let canvas = document.querySelector('canvas')!
+    let idle: (() => Promise<void>) | undefined
+    window.requestIdleCallback = (fn) => { idle = () => fn({} as IdleDeadline) as unknown as Promise<void>; return 1 }
+    let retry: (() => void) | undefined
+    let realTimeout = window.setTimeout
+    Object.defineProperty(window, 'setTimeout', { value: (fn: () => void, ms: number) => ms === 2000 ? ((retry = fn), 1) : realTimeout(fn, ms) })
+    Ice({ signal: new AbortController().signal, queueTask: (task: () => void) => task() } as Parameters<typeof Ice>[0])
+    await idle!()
+    idle = undefined
+    let afterFailure = root.dataset.ice
+    retry?.()
+    if (idle) await (idle as () => Promise<void>)()
+    return { afterFailure, retried: !!retry, mounts: Number(canvas.dataset.mounts ?? 0), ice: root.dataset.ice ?? null }
+  }, entry)
+  assert.equal(result.afterFailure, 'off', 'the frost shows while the code is missing')
+  assert.equal(result.retried, true, 'a retry is scheduled after the failed download')
+  assert.equal(result.mounts, 1, 'the sheet mounts once the code arrives')
+  assert.equal(result.ice, null, 'the frost gives way to the sheet')
+})

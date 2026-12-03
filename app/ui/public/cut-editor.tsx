@@ -248,6 +248,7 @@ export const CutEditor = clientEntry(import.meta.url, function CutEditor(handle:
       player.hidden = true
       still.hidden = false
       if (still.getAttribute('src') !== url) still.src = url
+      // an undecodable photo still gets its timer, so the cut plays on past it
       await still.decode().catch(() => {})
       if (mine !== token) return
       place()
@@ -268,6 +269,7 @@ export const CutEditor = clientEntry(import.meta.url, function CutEditor(handle:
     }
     place()
     player.currentTime = next.start
+    // muted, so it may autoplay: a refusal means a newer show() took over, or a bad file the error listener reports
     player.play().catch(() => {})
   }
 

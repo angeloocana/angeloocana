@@ -136,7 +136,7 @@ export const ReviewBoard = clientEntry(import.meta.url, function ReviewBoard(han
     let filters = { source: 'all', cut: 'all', hideRejected: false }
     try {
       Object.assign(filters, JSON.parse(localStorage.getItem('rv-filters') ?? '{}'))
-    } catch {}
+    } catch {} // no storage, or a bad value: the filters start at their defaults
     function applyFilters() {
       if (!document.querySelector(`[data-source-filter="${filters.source}"]`)) filters.source = 'all'
       if (!CUT_FILTERS[filters.cut]) filters.cut = 'all'
@@ -154,7 +154,7 @@ export const ReviewBoard = clientEntry(import.meta.url, function ReviewBoard(han
       if (toggle) toggle.checked = filters.hideRejected
       try {
         localStorage.setItem('rv-filters', JSON.stringify(filters))
-      } catch {}
+      } catch {} // the filters still apply, just not remembered
     }
 
     // the counts in the header, the cut filter and the category tabs (rejecting a clip changes them)

@@ -188,6 +188,7 @@ export async function playJojDemo(signal: AbortSignal) {
       frames.push({ offset: 1, ...pos(end.x, end.y), transform: 'none' })
       piece.el.classList.add('jd-flying')
       let flight = piece.el.animate(frames, { duration: total, easing: 'linear' })
+      // a cancelled flight (teardown) rejects: the piece still lands and the loop goes on, or ends on abort
       await flight.finished.catch(() => {})
       place(piece, end)
       flight.cancel()
