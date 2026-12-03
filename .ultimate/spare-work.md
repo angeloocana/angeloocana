@@ -33,7 +33,7 @@ file pauses dispatches here.
   other paths. Assess first: what a real fix costs, and the cleanest way to make those fixtures use real paths. Run on
   `lead`.
 
-- [~] #48311 Lazy games die on one failed import: `app/ui/public/near.ts:9-12` disconnects the observer before `load()` resolves, then `.catch(() => {})` swallows a failed chunk download (a flaky phone network), so Tic Tac Toe, the pool designer and the JOJ demo stay inert for the whole visit with no retry. Re-observe (or retry on the next approach) after a failed load, never start twice, keep the abort rule. Add the first unit test for `whenNear` (fake IntersectionObserver): load rejects once then resolves; aborted during load never starts. Small.
+- [x] f6ea595 (#48311, retry after a doubling pause; near.test.ts) Lazy games die on one failed import: `app/ui/public/near.ts:9-12` disconnects the observer before `load()` resolves, then `.catch(() => {})` swallows a failed chunk download (a flaky phone network), so Tic Tac Toe, the pool designer and the JOJ demo stay inert for the whole visit with no retry. Re-observe (or retry on the next approach) after a failed load, never start twice, keep the abort rule. Add the first unit test for `whenNear` (fake IntersectionObserver): load rejects once then resolves; aborted during load never starts. Small.
 - [ ] Swallowed failures audit: the other bare catches in `app/ui/public/` (`cut-editor.tsx:251,271,279`, `joj-demo-game.ts:191`, `ice.tsx:52`, `review-board.tsx:139,157`) look intentional (autoplay refusals, decode, storage, WebGL fallback), but none has a test proving the feature degrades instead of dying. Assess which ones can leave a feature dead, fix only those, one test each. Small.
 
 ## Needs Ângelo
