@@ -22,7 +22,7 @@ const inside = (p: Sq) => p.x >= 0 && p.x < 8 && p.y >= 0 && p.y < 8
 const isJump = (a: Sq, b: Sq) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y)) > 1
 
 /** Every legal move for one piece: a step in any of 8 directions, or any chain of jumps. */
-function movesFor(pieces: Piece[], from: Sq): Move[] {
+export function movesFor(pieces: Sq[], from: Sq): Move[] {
   let occupied = new Set(pieces.filter((p) => p.x !== from.x || p.y !== from.y).map(key))
   let result: Move[] = []
   for (let d of DIRS) {
