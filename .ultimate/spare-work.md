@@ -48,6 +48,8 @@ file pauses dispatches here.
 - [x] e516cfa (#50206) Post helpers: six tests in `app/content/posts.test.ts` cover excerpt text, legacy URL lookup, Portuguese selection with English fallback, and translation lookup. Making `postAt()` case-sensitive failed the legacy URL test. No behaviour change.
 - [ ] Media allowlist has no direct test (security: run on `lead`): `isPublicMediaKey()` / `versionedMediaKey()` in `app/content/media-keys.ts:27-40` decide what the worker (`worker.ts:78-83`) serves from the private R2 bucket. Only reached through publisher tests. Add `app/content/media-keys.test.ts`: clip and hero keys pass; `clips/../index/items.json`, `work/…`, `sources/…`, an unknown project key, a bad clip id, a `.mov` all fail; `versionedMediaKey` rejects a non-16-char or non-base64url version and a non-public key. Prove a loosened regex fails. No behaviour change. Small.
 
+- [~] #50402 Stylesheet bundles have no test: `app/styles.ts` decides each page's one stylesheet and its cache-busting URL. Untested: `bundleHref` changes when a part's CSS changes and stays the same otherwise (the built site caches `/css/` for a year, so a stale hash would serve old CSS); `isBundle` rejects `__proto__`, `constructor` and unknown names (the router uses it at `app/actions/controller.tsx:31` before serving `/css/:name.:hash.css`); the home bundle ends with one `[data-tl-year]` rule per career start year, the first at `left: 0%`. Add `app/styles.test.ts`, plus a router case that a wrong hash 404s. No behaviour change. Small; `sol` is fine.
+
 ## Needs Ângelo
 
 - Two short Shopify engineering stories for the site: only Ângelo has the facts.
