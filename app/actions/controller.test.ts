@@ -10,6 +10,7 @@ import { withReviewLock } from '../content/review-io.ts'
 import { COPY } from '../copy.ts'
 import { plain, postsFor } from '../content/posts.ts'
 import { routes } from '../routes.ts'
+import { bundleCss, bundleHref } from '../styles.ts'
 
 // The router captures the media root on import; even an unknown review clip takes the lock.
 let mediaRoot = mkdtempSync(join(tmpdir(), 'review-router-'))
@@ -43,12 +44,7 @@ describe('root controller', () => {
     assert.equal(blocking.length, 1, `home: ${blocking}`)
     // nothing fetched ahead of the first paint: the scripts start after it
     assert.doesNotMatch(head, /<link[^>]*modulepreload|<script type="module"/)
-    let css = blocking[0].match(/href="([^"]+)"/)![1]
-    let response = await router.fetch(new URL(css, 'http://localhost'))
-    assert.equal(response.status, 200)
-    assert.match(response.headers.get('Content-Type') ?? '', /text\/css/)
-    // a stale name (an old build's hash) is not served
-    assert.equal((await router.fetch(new URL('/css/home.stale000.css', 'http://localhost'))).status, 404)
+    assert.equal(blocking[0].match(/href="([^"]+)"/)?.[1], bundleHref('home'))
 
     let [post] = postsFor('en')
     let page = await (await router.fetch(new URL(post.url, 'http://localhost'))).text()
@@ -56,6 +52,20 @@ describe('root controller', () => {
     assert.deepEqual(scripts.map((src) => src.replace(/\.@[\w-]+/, '')), ['/assets/app/ui/public/cursor.ts'])
     assert.doesNotMatch(page, /importmap|rmx-data/)
     assert.equal([...page.matchAll(/<link rel="stylesheet"/g)].length, 1)
+  })
+
+  it('serves CSS only at the current bundle URL', async () => {
+    let href = bundleHref('home')
+    let response = await router.fetch(new URL(href, 'http://localhost'))
+    assert.equal(response.status, 200)
+    assert.match(response.headers.get('Content-Type') ?? '', /^text\/css\b/)
+    assert.equal(await response.text(), bundleCss('home'))
+
+    let stale = href.replace(/\.(.)/, (_, first) => first === 'a' ? '.b' : '.a')
+    let unknown = href.replace('/css/home.', '/css/unknown.')
+    for (let path of [stale, unknown]) {
+      assert.equal((await router.fetch(new URL(path, 'http://localhost'))).status, 404, path)
+    }
   })
 
   it('serves every live clip in /data/clips.json', async () => {
