@@ -441,6 +441,20 @@ describe('home page in a browser', () => {
     await board.locator('.jd-squares [data-route="end"]').waitFor({ state: 'attached', timeout: 8000 })
   })
 
+  it('replays Jump Over Jump games after a failed fetch, on the next approach', async (t) => {
+    let page = await t.serve(await serveDist())
+    await page.setViewportSize({ width: 1440, height: 900 })
+    let fails = 1
+    await page.route('**/data/joj-games.json', (route) => (fails-- > 0 ? route.fulfill({ status: 503, body: '' }) : route.continue()))
+    let failed = page.waitForResponse((response) => response.url().endsWith('/data/joj-games.json') && response.status() === 503)
+    await open(page, '/')
+    let board = page.locator('#jumpoverjump [data-joj-demo]').first()
+    await board.evaluate((el) => el.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' }))
+    await (await failed).finished()
+    // after the 2 s pause the board, still in view, is watched again: the games come, and a move plays
+    await board.locator('.jd-squares [data-route="end"]').waitFor({ state: 'attached', timeout: 12000 })
+  })
+
   it('moves along a rail with the keyboard, one Tab stop for the clips', async (t) => {
     let page = await t.serve(await serveDist())
     await page.setViewportSize({ width: 1440, height: 900 })

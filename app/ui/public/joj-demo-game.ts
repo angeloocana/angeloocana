@@ -1,3 +1,4 @@
+import { whenNear } from './near.ts'
 import { withLatestIntersections } from './visibility.ts'
 
 // Replays real exhibition games (public/data/joj-games.json) the way jumpoverjump.com's home page
@@ -45,22 +46,13 @@ function movesFor(pieces: Piece[], from: Sq): Move[] {
   return result
 }
 
-export async function playJojDemo(signal: AbortSignal) {
+export function playJojDemo(signal: AbortSignal) {
   let boards = [...document.querySelectorAll<HTMLElement>('[data-joj-demo]')]
   if (!boards.length || matchMedia('(prefers-reduced-motion: reduce)').matches) return
-  // the games load once a board comes within a screen of view, not with the page
-  await new Promise<void>((resolve) => {
-    let near = new IntersectionObserver((entries) => {
-      if (!entries.some((e) => e.isIntersecting)) return
-      near.disconnect()
-      resolve()
-    }, { rootMargin: '100% 0px' })
-    boards.forEach((board) => near.observe(board))
-    signal.addEventListener('abort', () => near.disconnect())
-  })
-  if (signal.aborted) return
+  // the games load once a board comes within a screen of view, not with the page; a failed fetch (a flaky
+  // phone network) tries again on the next approach, after a pause that doubles each time (near.ts)
   let games: Move[][] = []
-  try {
+  whenNear('[data-joj-demo]', signal, async () => {
     let raw = (await (await fetch('/data/joj-games.json', { signal })).json()).games as number[][][]
     games = raw.map((game) =>
       game.map(([fx, fy, ...rest]) => ({
@@ -68,11 +60,9 @@ export async function playJojDemo(signal: AbortSignal) {
         path: Array.from({ length: rest.length / 2 }, (_, i) => ({ x: rest[i * 2], y: rest[i * 2 + 1] })),
       })),
     )
-  } catch {
-    return
-  }
-  if (!games.length) return
-  boards.forEach((board, i) => run(board, i % games.length))
+    // no games is nothing to play, not a failure: the boards keep their opening position
+    return () => { if (games.length) boards.forEach((board, i) => run(board, i % games.length)) }
+  })
 
   function run(board: HTMLElement, first: number) {
     let screen = board.closest<HTMLElement>('.jd-screen')
