@@ -43,7 +43,7 @@ file pauses dispatches here.
 - [x] 3783fa3 (#49437) Cut draft rules: four tests in `app/content/cuts.test.ts` cover saving, reverting and discarding a draft, recording and clearing a kept check, and review state precedence. Ignoring the recipe match made the revert test fail. No behaviour change.
 
 - [x] 26e5109 (#49703) Home clip rules: four tests in `app/content/clips.test.ts` cover rejected clips, starred ordering, live clip coverage, and manifest-backed media and hero URLs. Removing the rejection filter made the ordering test fail. No behaviour change.
-- [ ] Clip card contract has no test: `clipView()` in `app/ui/public/clip-card.ts:23-35` builds both the server-rendered cards and the ones the browser appends from `/data/clips.json`, so a drift breaks one of them silently. Test: a rejected caption gives no `caption` but keeps `alt`; no `ig` gives no link; the Instagram label reads `<ig>: <label> (<newTab>)`; `data` carries id, cat, star, score and video as strings; the PT label is used for `lang: 'pt'`. No behaviour change. Small.
+- [x] 2519148 (#49929) Clip card contract: three tests cover localized labels and category names, rejected captions, optional Instagram links, string data attributes and poster URLs. Ignoring caption rejection made its test fail. No behaviour change.
 
 ## Needs Ângelo
 
