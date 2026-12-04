@@ -197,7 +197,16 @@ await save(
       `/${lang}/tags/* ${home}#posts 301`,
       `/${lang}/resume/* ${home}#career 301`,
     ]),
-    // French post URLs go to the English posts. Posts themselves are real files, so they need no rule.
+    // Renamed posts need exact rules before the French splat, which would keep the old slug.
+    ...[
+      ['js/spred_operator', 'js/spred-operator'],
+      ['linux/arch/install_arch_linux_README', 'linux/arch/install-arch-linux-wifi-xfce4'],
+    ].flatMap(([oldSlug, newSlug]) => legacyHomes.flatMap(([lang]) => {
+      let source = `/${lang}/blog/${oldSlug}`
+      let target = `/${lang === 'fr' ? 'en' : lang}/blog/${newSlug}/`
+      return [`${source} ${target} 301`, `${source}/ ${target} 301`]
+    })),
+    // Other French post URLs go to the English posts at the same slug.
     '/fr/blog/* /en/blog/:splat 301',
     '',
   ].join('\n'),

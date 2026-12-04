@@ -102,7 +102,7 @@ describe('static build recovery URLs', () => {
     }
 
     // The old Gatsby site used the localized Markdown filenames as URLs. The final French posts
-    // are archived here; two older names found by git log are tracked below as known misses.
+    // are archived here; the two older names are covered separately below.
     let legacy = await readdir(new URL('../legacy/src/pages/blog/', import.meta.url), { recursive: true })
     let frenchPosts = legacy.filter((file) => file.endsWith('.fr.md')).map((file) => `/fr/blog/${file.split(sep).join('/').slice(0, -'.fr.md'.length)}/`)
     assert.ok(frenchPosts.length > 0, 'No archived French posts found')
@@ -117,9 +117,23 @@ describe('static build recovery URLs', () => {
     assert.deepEqual([...uncheckedSplats].map(({ source }) => source), [], 'Add legacy URLs to check these splat targets')
   })
 
-  // Both historical entries had draft: false before their filenames changed in 2017.
-  it.skip('/fr/blog/js/spred_operator/ should reach an emitted page', 'No /en/blog/js/spred_operator/ since the rename in 14b0595')
-  it.skip('/fr/blog/linux/arch/install_arch_linux_README/ should reach an emitted page', 'No /en/blog/linux/arch/install_arch_linux_README/ since the rename in 76ea6d5')
+  // Both posts had draft: false before their filenames changed in 2017.
+  for (let [oldSlug, newSlug] of [
+    ['js/spred_operator', 'js/spred-operator'],
+    ['linux/arch/install_arch_linux_README', 'linux/arch/install-arch-linux-wifi-xfce4'],
+  ]) {
+    it(`redirects the old ${oldSlug} URLs to the renamed post`, async () => {
+      let rules = await redirectRules()
+      for (let [lang, targetLang] of [['fr', 'en'], ['en', 'en'], ['pt', 'pt']]) {
+        for (let slash of ['/', '']) {
+          let path = `/${lang}/blog/${oldSlug}${slash}`
+          let rule = rules.find(({ source }) => matchesSource(source, path))
+          assert.equal(rule?.source, path, `Missing exact redirect for ${path}`)
+          assert.equal(rule?.target, `/${targetLang}/blog/${newSlug}/`, path)
+        }
+      }
+    })
+  }
 
   it('ships a Cloudflare 404 page with recovery links in both languages', async () => {
     let html = await readFile(new URL('404.html', DIST), 'utf8')
