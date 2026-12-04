@@ -161,6 +161,31 @@ let resting = (page: Page, row: string) => page.evaluate((row) => new Promise<nu
 }), row)
 let frames = (page: Page) => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
 
+// The Tic Tac Toe board, on Playwright's clock: time flows until half the board is on screen and the AI has
+// opened its first game (two seconds later), then stops, so each move after that lands only when the test
+// runs the clock past its timer (1 s for the AI's reply, 2 s for a new game's opening).
+async function openTicTacToe(page: Page) {
+  await page.clock.install()
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await open(page, '/')
+  let board = page.locator('#tictactoe [data-ttt]')
+  let words = JSON.parse((await board.getAttribute('data-words'))!) as { thinking: string; yourMove: string; x: string; o: string; empty: string }
+  let status = board.locator('[data-ttt-status]')
+  assert.equal(await board.locator(`[data-ttt-cell][aria-label$=": ${words.x}"]`).count(), 0)
+  await board.evaluate((el) => el.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' }))
+  await board.locator(`[data-ttt-cell][aria-label$=": ${words.x}"]`).waitFor({ timeout: 8000 })
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 20))
+  let cells = board.locator('[data-ttt-cell]')
+  // each square's mark, read from its name ("Row 1, column 1: X")
+  let marks = () => cells.evaluateAll((list, words) => list.map((cell) => {
+    let mark = cell.getAttribute('aria-label')!.split(': ').pop()
+    return mark === words.x ? 'X' : mark === words.o ? 'O' : mark === words.empty ? '' : `?${mark}`
+  }), words)
+  let state = async () => ({ marks: await marks(), status: await status.textContent() })
+  return { board, cells, words, marks, state, status }
+}
+let count = (marks: string[], mark: string) => marks.filter((m) => m === mark).length
+
 describe('home page in a browser', () => {
   it('boots the static home and its offline fallback under the shipped CSP', async (t) => {
     let page = await t.serve(await serveDist())
@@ -450,6 +475,59 @@ describe('home page in a browser', () => {
     await (await failed).finished()
     // after the 2 s pause the board, still in view, is watched again: the games come, and a move plays
     await board.locator('.jd-squares [data-route="end"]').waitFor({ state: 'attached', timeout: 12000 })
+  })
+
+  it('plays Tic Tac Toe: the AI opens once the board is seen, answers your move and ignores the rest', async (t) => {
+    let page = await t.serve(await serveDist())
+    let { cells, words, marks, state, status } = await openTicTacToe(page)
+    // the AI started the first game (X), two seconds after half the board came on screen
+    let opened = await marks()
+    assert.equal(count(opened, 'X'), 1)
+    assert.equal(count(opened, ''), 8)
+    assert.equal(await status.textContent(), words.yourMove)
+    // a taken square does nothing (aria-disabled, so Playwright has to be told to press it anyway)
+    await cells.nth(opened.indexOf('X')).click({ force: true })
+    assert.deepEqual(await state(), { marks: opened, status: words.yourMove })
+    // an empty one takes your mark and is out of play; the AI's turn
+    let mine = opened.indexOf('')
+    await cells.nth(mine).click()
+    let played = await marks()
+    assert.deepEqual(played, opened.map((m, i) => (i === mine ? 'O' : m)))
+    assert.equal(await cells.nth(mine).getAttribute('aria-disabled'), 'true')
+    assert.equal(await status.textContent(), words.thinking)
+    // a press during the AI's turn does nothing
+    await cells.nth(played.indexOf('')).click({ force: true })
+    assert.deepEqual(await state(), { marks: played, status: words.thinking })
+    // a second later the AI answers
+    await page.clock.runFor(1000)
+    let answered = await marks()
+    assert.equal(count(answered, 'X'), 2)
+    assert.equal(count(answered, 'O'), 1)
+    assert.equal(answered[mine], 'O')
+    assert.equal(await status.textContent(), words.yourMove)
+  })
+
+  // whoever didn't start the last game starts the next: you start the second, the AI the third
+  it('drops the AI move pending from an old Tic Tac Toe game when a new game starts', async (t) => {
+    let page = await t.serve(await serveDist())
+    let { board, cells, words, marks, state } = await openTicTacToe(page)
+    let newGame = board.locator('[data-ttt-new]')
+    await newGame.click()
+    assert.deepEqual(await state(), { marks: Array(9).fill(''), status: words.yourMove })
+    // your move in the second game, the AI's reply due in a second; half way there, a third game
+    await cells.nth(4).click()
+    assert.equal(count(await marks(), 'X'), 1)
+    await page.clock.runFor(500)
+    await newGame.click()
+    assert.deepEqual(await state(), { marks: Array(9).fill(''), status: words.thinking })
+    // the old reply's time passes and nothing lands; the AI opens the new game two seconds after it began
+    await page.clock.runFor(1000)
+    assert.deepEqual(await state(), { marks: Array(9).fill(''), status: words.thinking })
+    await page.clock.runFor(1000)
+    let opened = await marks()
+    assert.equal(count(opened, 'X'), 1)
+    assert.equal(count(opened, ''), 8)
+    assert.equal(await board.locator('[data-ttt-status]').textContent(), words.yourMove)
   })
 
   it('moves along a rail with the keyboard, one Tab stop for the clips', async (t) => {
