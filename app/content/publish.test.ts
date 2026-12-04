@@ -54,6 +54,36 @@ function clockAndPublisher(t: TestContext) {
 
 const release = (revision: string): Release => ({ revision, sha, desired: [], published: [], manifest: {} })
 
+it('reads missing publish progress as empty state', () => {
+  assert.deepEqual(publish.readState(), {})
+  assert.equal(publish.needsLegacyRecovery(), false)
+})
+
+it('rejects malformed publish progress without echoing file contents', () => {
+  let syntheticSecret = 'sk_test_synthetic'
+  writeFileSync(publish.STATE, syntheticSecret)
+  assert.throws(publish.readState, (error: unknown) => {
+    assert.ok(error instanceof Error)
+    assert.equal(error.message.includes(syntheticSecret), false, 'The error must not echo the file contents')
+    assert.equal(error.message, 'Invalid publishing progress JSON.')
+    return true
+  })
+})
+
+for (let json of ['[]', 'null', '"text"', '{"version": 3}']) {
+  it(`rejects unrecognized publish progress: ${json}`, () => {
+    writeFileSync(publish.STATE, json)
+    assert.throws(publish.readState, { message: 'Unrecognized publishing progress format.' })
+  })
+}
+
+it('writes version 2 and reads back the publish state without the version', () => {
+  let pushed = { ...release('revision-1'), pushedAt: new Date(initial).toISOString(), nextCheckAt: initial + 15_000 }
+  publish.writeState({ pushed })
+  assert.equal(JSON.parse(readFileSync(publish.STATE, 'utf8')).version, 2)
+  assert.deepEqual(publish.readState(), { pushed })
+})
+
 it('distinguishes off, idle, queued, pushed, failed, and confirmed live with a separate cleanup warning', (t) => {
   clockAndPublisher(t)
   process.env.REVIEW_AUTOPUBLISH = '0'
@@ -70,8 +100,6 @@ it('distinguishes off, idle, queued, pushed, failed, and confirmed live with a s
   publish.writeState({ pushed })
   assert.equal(publish.publishInfo().state, 'pushed')
   assert.equal(publish.publishInfo().action, 'Check again')
-  assert.deepEqual(publish.readState(), { pushed })
-  assert.equal(JSON.parse(readFileSync(publish.STATE, 'utf8')).version, 2)
 
   publish.writeState({ pushed, failed: { phase: 'deploy', revision, at: pushed.pushedAt, message: 'Synthetic check failed' } })
   assert.equal(publish.publishInfo().state, 'failed')
@@ -105,6 +133,7 @@ it('signals unfinished legacy work without making it live or scheduling it autom
   let startedAt = new Date(initial).toISOString()
   writeFileSync(publish.STATE, JSON.stringify({ done: { startedAt, commit: sha, live: null } }))
   assert.deepEqual(publish.readState(), {})
+  assert.equal(publish.needsLegacyRecovery(), true)
   assert.deepEqual(publish.legacyProgress(), { startedAt, sha, pending: false })
   assert.equal(publish.publishInfo().state, 'pushed')
   assert.equal(publish.publishInfo().action, 'Recover')
