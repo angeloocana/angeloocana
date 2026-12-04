@@ -72,7 +72,7 @@ file pauses dispatches here.
 
 - [x] df3ccd3 (#53418) Publish progress tests cover a missing file, malformed JSON without echoed contents, four unsupported formats, legacy recovery, and a version 2 round-trip. Including the parser's message made the no-echo assertion fail. No production code changed.
 
-- [~] #53638 Tic Tac Toe has no browser test: the game logic is unit-tested (`app/ui/public/tic-tac-toe-ai.test.ts`), but the playable board in `app/ui/public/tic-tac-toe-game.ts:51-257` has no test against the built site (no `ttt` case in `app/*.test.e2e.ts`). Untested: the AI opens about 2 s after half the board is on screen (`:243-251`); a click on an empty cell when it's your turn places your mark, updates that cell's `aria-label` and `aria-disabled`, and the AI answers about 1 s later (`:215-222`); a click on a taken cell or during the AI's turn does nothing; **New game** bumps the round so a pending AI move from the old game never lands (`:206-211`, `later()` at `:89-92`); the score updates after a finished game. Add browser cases to `app/home.test.e2e.ts`, waiting on conditions. No behaviour change. Small.
+- [x] 2258307 (#53638) Tic Tac Toe browser tests run on Playwright's clock. They cover the AI's opening once the board is seen, your mark taking an empty square (aria-disabled) and the AI's answer, presses on a taken square or during the AI's turn changing nothing, and New game dropping the old game's pending reply before the AI opens fresh. Dropping the `r === round` guard in `later()` failed the new-game test. No production code changed.
 
 ## Needs Ângelo
 
