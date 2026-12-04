@@ -58,7 +58,7 @@ file pauses dispatches here.
 
 - [x] 66d9f7a (#51844) Media worker tests cover suffix, open-ended, oversized suffix and unsatisfiable ranges, full and ranged HEAD, and POST rejection. The fake R2 returns all three range keys. Ignoring the suffix made `bytes=-2` fail. No bug found; no production code changed.
 
-- [~] #52067 Manual media push has no test: `scripts/media-push.ts` is what AGENTS.md tells branches to run after re-cutting clips, and it has no test of its own (the snapshot and R2 modules it calls are tested). Untested guards: extra arguments other than `--dry-run` throw usage (`:18`); `REVIEW_AUTOPUBLISH=1` refuses (`:20`); a pending legacy publish refuses (`:31`); `--dry-run` uploads nothing and writes neither JSON (`:39-40`); a `clips.json` or `media.json` change during the upload aborts before writing (`:44-46`); success writes both JSON files and never removes objects. Refactor only what's needed to inject the store and paths (keep the CLI behaviour), then add `scripts/media-push.test.ts` with a temp media root, a fake object store and temp JSON copies; never call wrangler or R2. Small; `sol` is fine.
+- [x] 7591ff0 (#52067) Manual media push tests cover invalid arguments, automatic and pending legacy publish refusals, dry-run, edits to either JSON file during upload, and a successful upload without removals. Removing the edit check failed both conflict tests. The empty-root CLI dry-run went through the Python publish lock. No CLI or site behaviour changed.
 
 ## Needs Ângelo
 
