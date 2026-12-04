@@ -10,7 +10,10 @@ import { isPublicMediaKey, versionedMediaKey } from './app/content/media-keys.ts
 type R2Range = { offset: number; length?: number } | { offset?: number; length: number } | { suffix: number }
 type R2Object = { size: number; httpEtag: string; range?: R2Range; writeHttpMetadata(headers: Headers): void }
 type R2ObjectBody = R2Object & { body: ReadableStream }
-type R2Bucket = { get(key: string, options: { range?: Headers; onlyIf?: Headers }): Promise<R2Object | R2ObjectBody | null> }
+type R2Bucket = {
+  get(key: string, options: { range?: Headers; onlyIf?: Headers }): Promise<R2Object | R2ObjectBody | null>
+  head(key: string): Promise<R2Object | null>
+}
 type Env = { MEDIA: R2Bucket; ASSETS: { fetch(request: Request): Promise<Response> } }
 
 // URLs carry a ?v= of the file's content (app/content/media.json), so a week is safe: a re-cut gets a new URL.
@@ -43,9 +46,17 @@ export default {
     let object: R2Object | R2ObjectBody | null
     try {
       object = await env.MEDIA.get(key, { range: request.headers, onlyIf: request.headers })
-    } catch {
-      // a range past the end of the file
-      return new Response(null, { status: 416, headers })
+    } catch (error) {
+      if (request.headers.has('Range') && isRangeError(error)) {
+        // a range past the end of the file; the size costs a second R2 call, but only here
+        let size = await env.MEDIA.head(key).then((head) => head?.size, () => undefined)
+        if (size !== undefined) headers.set('Content-Range', `bytes */${size}`)
+        return new Response(null, { status: 416, headers })
+      }
+      // R2 failed (an outage, a timeout): say so, uncached, rather than blame the request
+      let reason = String(error instanceof Error ? error.message : error).replaceAll(key, '<key>').slice(0, 200)
+      console.error(`media: R2 get failed: ${reason}`)
+      return new Response(null, { status: 503, headers })
     }
     if (!object) return notFound(headers)
 
@@ -84,6 +95,12 @@ function mediaObjectKey(url: URL): string | undefined {
   } catch {
     return undefined
   }
+}
+
+// The runtime turns R2's error codes into plain Errors whose message ends in the code: InvalidRange
+// is 10039 ("get: The requested range is not satisfiable (10039)").
+function isRangeError(error: unknown) {
+  return error instanceof Error && error.message.endsWith('(10039)')
 }
 
 function notFound(headers: Headers) {

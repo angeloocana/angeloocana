@@ -6,9 +6,16 @@ import worker from './worker.ts'
 const ETAG = '"clip-version"'
 const MEDIA_URL = 'https://angeloocana.com/media/clips/c12345678.mp4?v=0123456789'
 
+// What the Workers runtime throws for R2's InvalidRange (wrangler 4.151.1 dev, local R2)
+const R2_RANGE_ERROR = 'get: The requested range is not satisfiable (10039)'
+
 const env: Parameters<typeof worker.fetch>[1] = {
   ASSETS: { async fetch() { throw new Error('Media should not reach the static asset binding') } },
   MEDIA: {
+    async head(key) {
+      assert.equal(key, 'clips/c12345678.mp4')
+      return { size: 4, httpEtag: ETAG, writeHttpMetadata() {} }
+    },
     async get(key, { range, onlyIf }) {
       assert.equal(key, 'clips/c12345678.mp4')
       let bytes = 'abcd'
@@ -30,7 +37,7 @@ const env: Parameters<typeof worker.fetch>[1] = {
         ? { offset, length: undefined, suffix: Number(count) }
         : { offset, length: limit === undefined ? undefined : limit - offset, suffix: undefined }
       let { suffix } = reportedRange
-      if ((offset !== undefined && offset >= object.size) || suffix === 0) throw new RangeError(header)
+      if ((offset !== undefined && offset >= object.size) || suffix === 0) throw new Error(R2_RANGE_ERROR)
 
       let content = suffix !== undefined ? bytes.slice(-suffix) : bytes.slice(offset, limit)
       return { ...object, range: reportedRange, body: new Response(content).body! }
@@ -77,9 +84,39 @@ it('adds security headers without changing full, ranged or revalidated media res
   }
 })
 
-it('returns 416 when a range starts past the end of the object', async () => {
+it('returns 416 with the object size when a range starts past the end of the object', async () => {
   let response = await worker.fetch(new Request(MEDIA_URL, { headers: { Range: 'bytes=10-' } }), env)
   assert.equal(response.status, 416)
+  assert.equal(response.headers.get('Content-Range'), 'bytes */4')
+  assert.equal(response.headers.get('Cache-Control'), null)
+})
+
+it('answers an R2 failure with an uncached 503, never a 416', async () => {
+  let logged: unknown[][] = []
+  let error = console.error
+  console.error = (...args: unknown[]) => { logged.push(args) }
+  try {
+    // a range error without a Range header is not the request's fault either
+    for (let [message, headers] of [
+      ['Network connection lost.', {}],
+      ['get: clips/c12345678.mp4: Network connection lost.', { Range: 'bytes=0-1' }],
+      [R2_RANGE_ERROR, {}],
+    ] as [string, HeadersInit][]) {
+      let failing = { ...env, MEDIA: { ...env.MEDIA, async get(): Promise<never> { throw new Error(message) } } }
+      let response = await worker.fetch(new Request(MEDIA_URL, { headers }), failing)
+      assert.equal(response.status, 503, message)
+      assert.equal(response.headers.get('Cache-Control'), null)
+      assert.equal(response.headers.get('ETag'), null)
+      assert.equal(response.headers.get('Content-Range'), null)
+      assert.equal(response.headers.get('X-Content-Type-Options'), 'nosniff')
+      assert.equal(response.headers.get('X-Frame-Options'), 'DENY')
+      assert.equal(response.headers.get('Strict-Transport-Security'), 'max-age=31536000')
+    }
+  } finally {
+    console.error = error
+  }
+  assert.equal(logged.length, 3)
+  for (let line of logged.flat()) assert.ok(!String(line).includes('c12345678'), String(line))
 })
 
 it('returns only headers for full and ranged HEAD requests', async () => {
@@ -117,6 +154,7 @@ function mediaWorker() {
         if (bytes === undefined) return null
         return { size: bytes.length, httpEtag: '"fake"', writeHttpMetadata() {}, body: new Response(bytes).body! }
       },
+      async head(): Promise<null> { throw new Error('Unexpected head request') },
     },
   }
   return { lookups, fetch: (path: string) => worker.fetch(new Request(`https://example.test/media/${path}`), env) }
