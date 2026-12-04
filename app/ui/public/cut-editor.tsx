@@ -3,6 +3,8 @@ import type { Handle } from 'remix/component'
 
 import type { CutCheck, Moment, Piece, Source } from '../../content/cuts.ts'
 import type { PublishInfo } from '../../content/publish.ts'
+import { addRange, editPiece, end, framingFor, movePiece, removePiece, removeRange, uses } from './cut-editor-pieces.ts'
+import type { PieceEdit } from './cut-editor-pieces.ts'
 import { createCutWrites } from './cut-editor-writes.ts'
 import { PublishStatus } from './publish-status.tsx'
 import { IntakeApproval } from './intake-approval.tsx'
@@ -38,10 +40,6 @@ type MomentSet = { id: string; dur: number; w: number; h: number; cols: number; 
 type Shot = { kind: 'vid' | 'img'; path: string; start: number; end: number; cx: number; zoom: number; cy: number }
 
 const TILE_H = 120
-const MIN_OVERLAP = 0.15
-const round = (n: number) => Math.round(n * 100) / 100
-const overlap = (a0: number, a1: number, b0: number, b1: number) => Math.max(0, Math.min(a1, b1) - Math.max(a0, b0))
-const end = (p: Piece & { kind: 'vid' }) => p.start + p.secs
 const day = (at: string) => new Date(at).toLocaleDateString('en', { month: 'short', day: 'numeric' })
 function time(seconds: number) {
   let m = Math.floor(seconds / 60)
@@ -124,67 +122,16 @@ export const CutEditor = clientEntry(import.meta.url, function CutEditor(handle:
     handle.update()
   }
 
-  /** Indexes (1-based) of the pieces that use this moment, and the parts of it they use (0..1). */
-  function uses(list: Piece[], path: string, m: Moment) {
-    let numbers: number[] = []
-    let parts: [number, number][] = []
-    list.forEach((p, i) => {
-      if (p.kind !== 'vid' || p.path !== path || overlap(p.start, end(p), m.s, m.e) < MIN_OVERLAP) return
-      numbers.push(i + 1)
-      let len = m.e - m.s
-      parts.push([(Math.max(p.start, m.s) - m.s) / len, (Math.min(end(p), m.e) - m.s) / len])
-    })
-    return { numbers, parts }
-  }
-
-  /** The framing to use for a new piece of this video: the nearest piece of it that is already framed. */
-  function framingFor(path: string, at: number) {
-    let near = [...cut.pieces, ...cut.current]
-      .filter((p): p is Piece & { kind: 'vid' } => p.kind === 'vid' && p.path === path)
-      .sort((a, b) => Math.abs(a.start - at) - Math.abs(b.start - at))[0]
-    return near ? { cx: near.cx, zoom: near.zoom, cy: near.cy } : { cx: 0.5, zoom: 1, cy: 0.5 }
-  }
-
-  function addRange(path: string, a: number, b: number) {
-    let { pieces } = cut
-    let touching = pieces.flatMap((p, i) => (p.kind === 'vid' && p.path === path && p.start <= b + 0.05 && end(p) >= a - 0.05 ? [i] : []))
-    if (touching.length) {
-      let first = pieces[touching[0]] as Piece & { kind: 'vid' }
-      let s = Math.min(a, ...touching.map((i) => (pieces[i] as Piece & { kind: 'vid' }).start))
-      let e = Math.max(b, ...touching.map((i) => end(pieces[i] as Piece & { kind: 'vid' })))
-      let merged: Piece = { ...first, start: round(s), secs: round(e - s) }
-      cut.pieces = pieces.flatMap((p, i) => (i === touching[0] ? [merged] : touching.includes(i) ? [] : [p]))
-      focus = cut.pieces.indexOf(merged)
-      return
-    }
-    let piece: Piece = { kind: 'vid', path, start: round(a), secs: round(b - a), ...framingFor(path, a) }
-    let after = pieces.findLastIndex((p) => p.kind === 'vid' && p.path === path && end(p) <= a + 0.05)
-    let before = pieces.findIndex((p) => p.kind === 'vid' && p.path === path && p.start >= b - 0.05)
-    let at = after >= 0 ? after + 1 : before >= 0 ? before : pieces.length
-    pieces.splice(at, 0, piece)
-    focus = at
-  }
-
-  function removeRange(path: string, a: number, b: number) {
-    let kept = cut.pieces[focus]
-    let pieces = cut.pieces.flatMap((p) => {
-      if (p.kind !== 'vid' || p.path !== path || overlap(p.start, end(p), a, b) <= 0) return [p]
-      let parts: Piece[] = []
-      if (a - p.start >= 0.4) parts.push({ ...p, secs: round(a - p.start) })
-      if (end(p) - b >= 0.4) parts.push({ ...p, start: round(b), secs: round(end(p) - b) })
-      return parts
-    })
-    cut.pieces = pieces
-    focus = pieces.includes(kept) ? pieces.indexOf(kept) : Math.min(focus, pieces.length - 1)
-  }
-
   function toggle(id: string, index: number) {
     let set = sets.get(id)
     let source = byId.get(id)
     if (!source || !set || typeof set === 'string') return
     let m = set.moments[index]
-    if (uses(cut.pieces, source.path, m).numbers.length) removeRange(source.path, m.s, m.e)
-    else addRange(source.path, m.s, m.e)
+    let next = uses(cut.pieces, source.path, m).numbers.length
+      ? removeRange(cut.pieces, focus, source.path, m.s, m.e)
+      : addRange(cut.pieces, cut.current, source.path, m.s, m.e)
+    cut.pieces = next.pieces
+    focus = next.focus
     stopAll()
     writes.changed()
   }
@@ -302,17 +249,12 @@ export const CutEditor = clientEntry(import.meta.url, function CutEditor(handle:
 
   // ---- editing the focused piece ----
 
-  function edit(patch: Partial<Record<'start' | 'secs' | 'cx' | 'zoom' | 'cy', number>> & { zoomIn?: boolean }) {
+  function edit(patch: PieceEdit) {
     let p = cut.pieces[focus]
     if (!p) return
     let set = p.kind === 'vid' ? sets.get(byPath.get(p.path)?.id ?? '') : undefined
     let dur = set && typeof set !== 'string' ? set.dur : (byPath.get(p.path)?.dur ?? 3600)
-    let next = { ...p, ...patch } as Piece
-    if (next.kind === 'vid') {
-      next.start = round(Math.max(0, Math.min(dur - 0.3, next.start)))
-      next.secs = round(Math.max(0.3, Math.min(dur - next.start, next.secs)))
-      next.zoom = Math.max(1, Math.min(3, next.zoom))
-    } else next.secs = round(Math.max(0.3, Math.min(10, next.secs)))
+    let next = editPiece(p, patch, dur)
     cut.pieces[focus] = next
     let seek = 'start' in patch || 'secs' in patch
     if (shot && playing < 0) {
@@ -324,18 +266,17 @@ export const CutEditor = clientEntry(import.meta.url, function CutEditor(handle:
   }
 
   function move(from: number, by: number) {
-    let { pieces } = cut
-    let to = from + by
-    if (to < 0 || to >= pieces.length) return
-    ;[pieces[from], pieces[to]] = [pieces[to], pieces[from]]
-    if (focus === from) focus = to
-    else if (focus === to) focus = from
+    let next = movePiece(cut.pieces, focus, from, by)
+    if (!next) return
+    cut.pieces = next.pieces
+    focus = next.focus
     writes.changed()
   }
 
   function remove(index: number) {
-    cut.pieces.splice(index, 1)
-    focus = Math.min(focus, cut.pieces.length - 1)
+    let next = removePiece(cut.pieces, focus, index)
+    cut.pieces = next.pieces
+    focus = next.focus
     stopAll()
     writes.changed()
   }
@@ -356,7 +297,7 @@ export const CutEditor = clientEntry(import.meta.url, function CutEditor(handle:
     if (!source || !set || typeof set === 'string') return
     let m = set.moments[Number(tile.dataset.moment)]
     stopAll()
-    show({ kind: 'vid', path: source.path, start: m.s, end: m.e, ...framingFor(source.path, m.s) })
+    show({ kind: 'vid', path: source.path, start: m.s, end: m.e, ...framingFor(cut.pieces, cut.current, source.path, m.s) })
   }
   function leaveTiles() {
     hovered = null
