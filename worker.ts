@@ -110,7 +110,7 @@ function preconditions(request: Headers) {
   }
   for (let [name, outranked] of [['If-Unmodified-Since', 'If-Match'], ['If-Modified-Since', 'If-None-Match']]) {
     let value = request.get(name)
-    if (value !== null && !conditions.has(outranked) && httpDate(value) !== undefined) conditions.set(name, value)
+    if (value !== null && !request.has(outranked) && httpDate(value) !== undefined) conditions.set(name, value)
   }
   return conditions
 }
@@ -124,18 +124,23 @@ function entityTags(value: string): string[] | undefined {
   return ETAG_LIST.test(value) ? value.match(new RegExp(ETAG, 'g'))! : undefined
 }
 
-// The three HTTP-date forms: IMF-fixdate, RFC 850 and asctime
+// The three HTTP-date forms (IMF-fixdate, RFC 850, asctime), each capturing its day and time
 const DAY = '(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)'
 const MONTH = '(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)'
-const HTTP_DATE = new RegExp(
-  `^(?:${DAY}, \\d{2} ${MONTH} \\d{4} \\d{2}:\\d{2}:\\d{2} GMT` +
-  `|(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday), \\d{2}-${MONTH}-\\d{2} \\d{2}:\\d{2}:\\d{2} GMT` +
-  `|${DAY} ${MONTH} [ \\d]\\d \\d{2}:\\d{2}:\\d{2} \\d{4})$`,
-)
+const TIME = '(\\d{2}:\\d{2}:\\d{2})'
+const HTTP_DATES = [
+  new RegExp(`^${DAY}, (\\d{2}) ${MONTH} \\d{4} ${TIME} GMT$`),
+  new RegExp(`^(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday), (\\d{2})-${MONTH}-\\d{2} ${TIME} GMT$`),
+  new RegExp(`^${DAY} ${MONTH} ([ \\d]\\d) ${TIME} \\d{4}$`),
+]
 
+// undefined unless a real moment: Date.parse would roll 31 Nov over to 1 Dec
 function httpDate(value: string) {
-  let time = HTTP_DATE.test(value) ? Date.parse(value) : NaN
-  return Number.isNaN(time) ? undefined : time
+  let match = HTTP_DATES.map((form) => form.exec(value)).find(Boolean)
+  let date = new Date(match ? Date.parse(value.endsWith('GMT') ? value : `${value} GMT`) : NaN)
+  if (!match || Number.isNaN(date.getTime())) return
+  let [, day, time] = match
+  return date.getUTCDate() === Number(day) && date.toISOString().slice(11, 19) === time ? date.getTime() : undefined
 }
 
 // Whether If-Match (strong comparison) or If-Unmodified-Since (as R2 judges it) is what failed

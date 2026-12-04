@@ -12,6 +12,7 @@ const R2_RANGE_ERROR = 'get: The requested range is not satisfiable (10039)'
 const UPLOADED = new Date('2026-12-01T12:00:00.250Z')
 const BEFORE = 'Tue, 01 Dec 2026 11:00:00 GMT'
 const AFTER = 'Tue, 01 Dec 2026 13:00:00 GMT'
+const SAME_SECOND = 'Tue, 01 Dec 2026 12:00:00 GMT'
 
 // R2's own evaluation of onlyIf headers (miniflare's _testR2Conditional, wrangler 4.151.1): it throws
 // on a malformed entity tag, reads anything Date.parse accepts ("1" is 2001), and lets a passing
@@ -20,7 +21,7 @@ function r2Conditional(onlyIf: Headers) {
   let tags = (name: string) => {
     let value = onlyIf.get(name)
     if (value === null) return undefined
-    return value.split(',').map((tag) => tag.trim()).filter(Boolean).map((tag) => {
+    return (value.match(/(?:[^,"]|"[^"]*")+/g) ?? []).map((tag) => tag.trim()).filter(Boolean).map((tag) => {
       if (tag === '*') return { type: 'wildcard', value: '' }
       let match = /^(W\/)?("[^"]*")$/.exec(tag)
       if (!match) throw new Error(`Invalid ETag in ${name.toLowerCase()} header`)
@@ -35,7 +36,7 @@ function r2Conditional(onlyIf: Headers) {
     list.some((tag) => tag.type === 'wildcard' || (tag.value === ETAG && (tag.type === 'strong' || weak)))
   let [matches, doesNotMatch] = [tags('If-Match'), tags('If-None-Match')]
   let [after, before] = [date('If-Modified-Since'), date('If-Unmodified-Since')]
-  let uploaded = UPLOADED.getTime()
+  let uploaded = Math.floor(UPLOADED.getTime() / 1000) * 1000 // the runtime asks for secondsGranularity
   let ifMatch = !matches || has(matches, false)
   let ifNoneMatch = !doesNotMatch || !has(doesNotMatch, true)
   let ifModifiedSince = after === undefined || after < uploaded || (doesNotMatch !== undefined && ifNoneMatch)
@@ -176,6 +177,7 @@ it('answers conditional requests the way RFC 9110 orders them, ignoring malforme
     [200, { 'If-Match': 'no-quotes' }],
     [304, { 'If-None-Match': '*' }],
     [304, { 'If-None-Match': `"x", W/${ETAG}` }],
+    [200, { 'If-None-Match': '"x", "a,b"' }],
     [200, { 'If-Match': ETAG }],
     [200, { 'If-Match': '*' }],
     [412, { 'If-Match': `W/${ETAG}` }],
@@ -183,11 +185,20 @@ it('answers conditional requests the way RFC 9110 orders them, ignoring malforme
     [200, { 'If-Unmodified-Since': AFTER }],
     [304, { 'If-Modified-Since': AFTER }],
     [200, { 'If-Modified-Since': BEFORE }],
+    [304, { 'If-Modified-Since': SAME_SECOND }],
+    [412, { 'If-Unmodified-Since': SAME_SECOND }],
+    [304, { 'If-Modified-Since': 'Tue Dec  1 13:00:00 2026' }],
+    // impossible dates are ignored, not rolled over (31 Nov would be 1 Dec)
+    [200, { 'If-Unmodified-Since': 'Tue, 31 Nov 2026 12:00:00 GMT' }],
+    [200, { 'If-Unmodified-Since': 'Tue, 01 Dec 2026 24:00:00 GMT' }],
     // the entity tag outranks the date beside it
     [200, { 'If-None-Match': '"x"', 'If-Modified-Since': AFTER }],
     [304, { 'If-None-Match': ETAG, 'If-Modified-Since': BEFORE }],
     [200, { 'If-Match': ETAG, 'If-Unmodified-Since': BEFORE }],
     [412, { 'If-Match': '"x"', 'If-None-Match': ETAG }],
+    // a malformed entity tag still outranks the date beside it
+    [200, { 'If-Match': 'no-quotes', 'If-Unmodified-Since': BEFORE }],
+    [200, { 'If-None-Match': 'no-quotes', 'If-Modified-Since': AFTER }],
     [412, { 'If-Match': '"x"', Range: 'bytes=0-1' }],
   ]
   for (let [status, requestHeaders] of cases) {
