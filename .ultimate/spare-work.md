@@ -52,7 +52,7 @@ file pauses dispatches here.
 
 - [x] 545be87 (#50634) Content tables: six tests cover career IDs, years and order, HTTPS links, Portuguese item link alignment, and nonblank copy. Swapping two Portuguese project links failed the alignment test. No content changes.
 
-- [~] #50848 Sitemap and old-URL map have no test: `scripts/build.ts:35` builds the sitemap from `PAGES` and `:207-211` writes it; nothing checks it lists `/`, `/pt/` and every post exactly once with `https://angeloocana.com` origins, and never `/data/clips.json`, the 404 or the Redux Saga deck. The `_redirects` rules (`:179-202`) have one test (`scripts/build.test.e2e.ts:11-23`, index ordering only); untested: every rule's target is a page the build emitted (or `/` with a section anchor), `/fr/blog/<slug>` maps to an existing `/en/blog/<slug>/` for each FR legacy slug, and no rule's source is also a built page (a rule would shadow it). Add cases to `scripts/build.test.e2e.ts` against the built `dist/`. If a rule points at a missing page, report it (needs Ângelo for which page it should go to). Small; `sol` is fine.
+- [x] 415ca5d (#50848) Built sitemap and redirect tests: canonical URLs match the home pages and posts; 301 targets and anchors exist; rules leave built pages unshadowed. All 18 archived French post URLs resolve. Two older French URLs have missing targets and are named skips. A missing `/concepts/*` target failed the redirect test.
 
 ## Needs Ângelo
 
