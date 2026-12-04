@@ -93,3 +93,71 @@ it('times out and removes scratch when a streaming body stalls', async (t) => {
   assert.equal(cancelled, true)
   assert.deepEqual(readdirSync(join(empty, 'work')), [])
 })
+
+function upload(body: BodyInit, headers: Record<string, string>) {
+  return new Request('http://localhost/review/upload', { method: 'POST', body, headers, duplex: 'half' } as RequestInit)
+}
+
+/** A fresh media root with an existing catalogue, and a check that a failure left it as it was. */
+function failsClean() {
+  let media = mkdtempSync(join(root, 'reject-'))
+  let items = join(media, 'index', 'items.json')
+  mkdirSync(join(media, 'index'))
+  writeFileSync(items, '[]')
+  return async (request: Request, status: number) => {
+    await assert.rejects(stagePrivateVideo(request, media), (error: unknown) => error instanceof ReviewIntakeError && error.status === status)
+    let work = join(media, 'work')
+    assert.deepEqual(existsSync(work) ? readdirSync(work).filter((name) => name.startsWith('.intake-')) : [], [])
+    assert.equal(existsSync(join(media, 'sources')), false)
+    assert.equal(readFileSync(items, 'utf8'), '[]')
+  }
+}
+
+it('cuts off an undeclared body once it streams past 256 MiB', async () => {
+  let rejects = failsClean()
+  let mib = 1024 * 1024
+  let pulled = 0
+  let cancelled = false
+  let body = new ReadableStream({
+    pull(controller) {
+      if (pulled++ < 260) controller.enqueue(new Uint8Array(mib))
+      else controller.close()
+    },
+    cancel() { cancelled = true },
+  })
+  await rejects(upload(body, { 'X-Video-Extension': 'mp4' }), 413)
+  assert.equal(cancelled, true)
+  assert.ok(pulled > 256 && pulled <= 260, `pulled ${pulled} MiB`)
+})
+
+it('rejects a body longer or shorter than its Content-Length', async () => {
+  let rejects = failsClean()
+  await rejects(upload('twelve bytes', { 'X-Video-Extension': 'mov', 'Content-Length': '11' }), 400)
+  await rejects(upload('twelve bytes', { 'X-Video-Extension': 'mov', 'Content-Length': '13' }), 400)
+})
+
+it('rejects a malformed Content-Length', async () => {
+  let rejects = failsClean()
+  for (let length of ['abc', '-1', '1e3', '', '0x10']) {
+    await rejects(upload('twelve bytes', { 'X-Video-Extension': 'mov', 'Content-Length': length }), 400)
+  }
+})
+
+it('rejects a missing or unexpected video extension', async () => {
+  let rejects = failsClean()
+  await rejects(upload('twelve bytes', {}), 415)
+  for (let ext of ['MP4', 'mkv', '../mp4', 'mp4/../../x', '.mp4']) {
+    await rejects(upload('twelve bytes', { 'X-Video-Extension': ext }), 415)
+  }
+})
+
+it('rejects a body that was already read or is locked', async () => {
+  let rejects = failsClean()
+  let read = upload('twelve bytes', { 'X-Video-Extension': 'mov' })
+  await read.text()
+  await rejects(read, 400)
+  let locked = upload('twelve bytes', { 'X-Video-Extension': 'mov' })
+  locked.body!.getReader()
+  await rejects(locked, 400)
+  await rejects(new Request('http://localhost/review/upload', { method: 'POST', headers: { 'X-Video-Extension': 'mov' } }), 400)
+})
