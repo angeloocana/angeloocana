@@ -56,7 +56,7 @@ file pauses dispatches here.
 
 - [x] 944b70f (#51302) Two renamed posts had broken old links (#50848). The build now emits exact 301s for `blog/js/spred_operator` and `blog/linux/arch/install_arch_linux_README` in EN, PT and FR, with and without a trailing slash. Both former skips now test these redirects.
 
-- [~] #51844 Worker range edge cases untested: iPhone Safari plays clips through byte ranges (AGENTS.md), and `worker.ts:95-100` `contentRange()` handles three R2 range shapes, but `worker.test.ts:28-34` only covers `bytes=0-1`. Untested: a suffix range (`bytes=-2` → `bytes 2-3/4`), an open-ended range (`bytes=2-` → `bytes 2-3/4`), a suffix longer than the file, a range past the end (R2 throws → 416, `:46-48`), HEAD with a range (206, no body, no Content-Length, `:62-65`), and a non-GET/HEAD method (405 with `Allow: GET, HEAD`, `:35-37`). Extend the fake R2 in `worker.test.ts` to honour ranges the way R2 reports them (all three keys present, unused ones undefined, per the comment at `:94`). No behaviour change unless a case exposes a real bug. Small; `sol` is fine.
+- [x] 66d9f7a (#51844) Media worker tests cover suffix, open-ended, oversized suffix and unsatisfiable ranges, full and ranged HEAD, and POST rejection. The fake R2 returns all three range keys. Ignoring the suffix made `bytes=-2` fail. No bug found; no production code changed.
 
 ## Needs Ângelo
 
