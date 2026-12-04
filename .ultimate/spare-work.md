@@ -74,6 +74,8 @@ file pauses dispatches here.
 
 - [x] 2258307 (#53638) Tic Tac Toe browser tests run on Playwright's clock. They cover the AI's opening once the board is seen, your mark taking an empty square (aria-disabled) and the AI's answer, presses on a taken square or during the AI's turn changing nothing, and New game dropping the old game's pending reply before the AI opens fresh. Dropping the `r === round` guard in `later()` failed the new-game test. No production code changed.
 
+- [x] 577e9d2 (#53843) Pool tile designer browser tests: one desktop load covers swatches (only one `aria-pressed`), a tap naming the tile in the chosen colour (from `data-words`), a single fast mouse move painting all 16 tiles it crosses and none beyond, arrow keys moving the one Tab stop, the steppers resizing (output and tile count) and turning `aria-disabled` at `LIMITS`, and Clear; a phone load covers Paint bigger opening the dialog, with Done and Escape each putting the board back and focusing the button. Dropping the `tilesBetween` fill failed the drag case. No production code changed.
+
 ## Needs Ângelo
 
 - Two short Shopify engineering stories for the site: only Ângelo has the facts.
