@@ -62,6 +62,8 @@ file pauses dispatches here.
 
 - [x] aade25e (#52297) Review deploy confirmation tests use a fake `gh` runner to cover validation errors, all four deployment states, the checks URL, three GitHub origin forms, and unrelated checks. Removing the sort made the newest-run test fail. No publisher behaviour changed.
 
+- [~] #52550 Review authority edge cases (security: run on `lead`): `reviewDenied()` in `app/actions/review-page.tsx:22-33` is the only thing keeping /review and its writes to this Mac. `controller.test.ts:265-299` covers localhost vs example.com, a forwarded Host and bad Origins. Untested: `[::1]` (IPv6 loopback) in the URL and in Host is allowed; a Host parsed through `URL.parse('http://' + host)` cannot be tricked into a loopback hostname (e.g. `example.com@localhost`, `localhost.example.com`, `127.0.0.1.nip.io`, a Host with a path or a backslash); an empty or malformed Host; `NODE_ENV` unset or `production` always 404s. `reviewMediaDenied()` (`:35-43`): `Sec-Fetch-Site: none` and `same-origin` pass, `cross-site` fails, an `Origin` on another loopback port fails. Add the cases; if one is accepted that shouldn't be, fix minimally and say so. Small.
+
 ## Needs Ângelo
 
 - Two short Shopify engineering stories for the site: only Ângelo has the facts.
