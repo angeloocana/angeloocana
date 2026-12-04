@@ -9,12 +9,46 @@ const MEDIA_URL = 'https://angeloocana.com/media/clips/c12345678.mp4?v=012345678
 // What the Workers runtime throws for R2's InvalidRange (wrangler 4.151.1 dev, local R2)
 const R2_RANGE_ERROR = 'get: The requested range is not satisfiable (10039)'
 
+const UPLOADED = new Date('2026-12-01T12:00:00.250Z')
+const BEFORE = 'Tue, 01 Dec 2026 11:00:00 GMT'
+const AFTER = 'Tue, 01 Dec 2026 13:00:00 GMT'
+
+// R2's own evaluation of onlyIf headers (miniflare's _testR2Conditional, wrangler 4.151.1): it throws
+// on a malformed entity tag, reads anything Date.parse accepts ("1" is 2001), and lets a passing
+// If-None-Match or If-Match settle If-Modified-Since or If-Unmodified-Since
+function r2Conditional(onlyIf: Headers) {
+  let tags = (name: string) => {
+    let value = onlyIf.get(name)
+    if (value === null) return undefined
+    return value.split(',').map((tag) => tag.trim()).filter(Boolean).map((tag) => {
+      if (tag === '*') return { type: 'wildcard', value: '' }
+      let match = /^(W\/)?("[^"]*")$/.exec(tag)
+      if (!match) throw new Error(`Invalid ETag in ${name.toLowerCase()} header`)
+      return { type: match[1] ? 'weak' : 'strong', value: match[2] }
+    })
+  }
+  let date = (name: string) => {
+    let value = onlyIf.get(name)
+    return value === null || Number.isNaN(Date.parse(value)) ? undefined : Date.parse(value)
+  }
+  let has = (list: { type: string; value: string }[], weak: boolean) =>
+    list.some((tag) => tag.type === 'wildcard' || (tag.value === ETAG && (tag.type === 'strong' || weak)))
+  let [matches, doesNotMatch] = [tags('If-Match'), tags('If-None-Match')]
+  let [after, before] = [date('If-Modified-Since'), date('If-Unmodified-Since')]
+  let uploaded = UPLOADED.getTime()
+  let ifMatch = !matches || has(matches, false)
+  let ifNoneMatch = !doesNotMatch || !has(doesNotMatch, true)
+  let ifModifiedSince = after === undefined || after < uploaded || (doesNotMatch !== undefined && ifNoneMatch)
+  let ifUnmodifiedSince = before === undefined || uploaded < before || (matches !== undefined && ifMatch)
+  return ifMatch && ifNoneMatch && ifModifiedSince && ifUnmodifiedSince
+}
+
 const env: Parameters<typeof worker.fetch>[1] = {
   ASSETS: { async fetch() { throw new Error('Media should not reach the static asset binding') } },
   MEDIA: {
     async head(key) {
       assert.equal(key, 'clips/c12345678.mp4')
-      return { size: 4, httpEtag: ETAG, writeHttpMetadata() {} }
+      return { size: 4, httpEtag: ETAG, uploaded: UPLOADED, writeHttpMetadata() {} }
     },
     async get(key, { range, onlyIf }) {
       assert.equal(key, 'clips/c12345678.mp4')
@@ -22,9 +56,10 @@ const env: Parameters<typeof worker.fetch>[1] = {
       let object = {
         size: bytes.length,
         httpEtag: ETAG,
+        uploaded: UPLOADED,
         writeHttpMetadata(headers: Headers) { headers.set('Content-Type', 'video/mp4') },
       }
-      if (onlyIf?.get('If-None-Match') === ETAG) return object
+      if (onlyIf && !r2Conditional(onlyIf)) return object
       let header = range?.get('Range')
       if (!header) return { ...object, body: new Response(bytes).body! }
 
@@ -131,6 +166,43 @@ it('answers an R2 failure with an uncached 503, never a 416', async () => {
   for (let line of logged.flat()) assert.ok(!String(line).includes('c12345678'), String(line))
 })
 
+it('answers conditional requests the way RFC 9110 orders them, ignoring malformed validators', async () => {
+  const cases: [number, HeadersInit][] = [
+    // seen live on 4 Dec 2026: 304, 304, 503 and 200
+    [412, { 'If-Match': '"x"' }],
+    [200, { 'If-Unmodified-Since': '1' }],
+    [200, { 'If-None-Match': 'no-quotes' }],
+    [200, { 'If-Modified-Since': 'garbage' }],
+    [200, { 'If-Match': 'no-quotes' }],
+    [304, { 'If-None-Match': '*' }],
+    [304, { 'If-None-Match': `"x", W/${ETAG}` }],
+    [200, { 'If-Match': ETAG }],
+    [200, { 'If-Match': '*' }],
+    [412, { 'If-Match': `W/${ETAG}` }],
+    [412, { 'If-Unmodified-Since': BEFORE }],
+    [200, { 'If-Unmodified-Since': AFTER }],
+    [304, { 'If-Modified-Since': AFTER }],
+    [200, { 'If-Modified-Since': BEFORE }],
+    // the entity tag outranks the date beside it
+    [200, { 'If-None-Match': '"x"', 'If-Modified-Since': AFTER }],
+    [304, { 'If-None-Match': ETAG, 'If-Modified-Since': BEFORE }],
+    [200, { 'If-Match': ETAG, 'If-Unmodified-Since': BEFORE }],
+    [412, { 'If-Match': '"x"', 'If-None-Match': ETAG }],
+    [412, { 'If-Match': '"x"', Range: 'bytes=0-1' }],
+  ]
+  for (let [status, requestHeaders] of cases) {
+    let label = JSON.stringify(requestHeaders)
+    let response = await worker.fetch(new Request(MEDIA_URL, { headers: requestHeaders }), env)
+    assert.equal(response.status, status, label)
+    assert.equal(response.headers.get('X-Content-Type-Options'), 'nosniff', label)
+    assert.equal(response.headers.get('Strict-Transport-Security'), 'max-age=31536000', label)
+    assert.equal(response.headers.get('ETag'), status === 412 ? null : ETAG, label)
+    assert.equal(response.headers.get('Cache-Control'), status === 412 ? null : 'public, max-age=604800', label)
+    assert.equal(response.headers.get('Content-Range'), null, label)
+    assert.equal(await response.text(), status === 200 ? 'abcd' : '', label)
+  }
+})
+
 it('returns only headers for full and ranged HEAD requests', async () => {
   let full = await worker.fetch(new Request(MEDIA_URL, { method: 'HEAD' }), env)
   assert.equal(full.status, 200)
@@ -164,7 +236,7 @@ function mediaWorker() {
         lookups.push(key)
         let bytes = objects.get(key)
         if (bytes === undefined) return null
-        return { size: bytes.length, httpEtag: '"fake"', writeHttpMetadata() {}, body: new Response(bytes).body! }
+        return { size: bytes.length, httpEtag: '"fake"', uploaded: UPLOADED, writeHttpMetadata() {}, body: new Response(bytes).body! }
       },
       async head(): Promise<null> { throw new Error('Unexpected head request') },
     },

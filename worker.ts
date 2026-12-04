@@ -8,7 +8,7 @@ import { isPublicMediaKey, versionedMediaKey } from './app/content/media-keys.ts
 
 /** The few R2 binding types this file uses (the full set lives in @cloudflare/workers-types). */
 type R2Range = { offset: number; length?: number } | { offset?: number; length: number } | { suffix: number }
-type R2Object = { size: number; httpEtag: string; range?: R2Range; writeHttpMetadata(headers: Headers): void }
+type R2Object = { size: number; httpEtag: string; uploaded: Date; range?: R2Range; writeHttpMetadata(headers: Headers): void }
 type R2ObjectBody = R2Object & { body: ReadableStream }
 type R2Bucket = {
   get(key: string, options: { range?: Headers; onlyIf?: Headers }): Promise<R2Object | R2ObjectBody | null>
@@ -43,9 +43,10 @@ export default {
     let key = mediaObjectKey(url)
     if (!key) return notFound(headers)
 
+    let conditions = preconditions(request.headers)
     let object: R2Object | R2ObjectBody | null
     try {
-      object = await env.MEDIA.get(key, { range: request.headers, onlyIf: request.headers })
+      object = await env.MEDIA.get(key, { range: request.headers, onlyIf: conditions })
     } catch (error) {
       if (request.headers.has('Range') && isRangeError(error)) {
         // a range past the end of the file; the size costs a second R2 call, but only here
@@ -60,12 +61,14 @@ export default {
     }
     if (!object) return notFound(headers)
 
+    // R2 sends no body when a condition failed: If-Match or If-Unmodified-Since is the request's (412);
+    // otherwise If-None-Match or If-Modified-Since found the browser's copy current (304)
+    if (!('body' in object) && preconditionFailed(conditions, object)) return new Response(null, { status: 412, headers })
+
     object.writeHttpMetadata(headers)
     headers.set('ETag', object.httpEtag)
     headers.set('Cache-Control', CACHE)
     headers.set('Accept-Ranges', 'bytes')
-
-    // the browser's copy is still current (If-None-Match and friends)
     if (!('body' in object)) return new Response(null, { status: 304, headers })
 
     let partial = request.headers.has('Range') && object.range
@@ -95,6 +98,52 @@ function mediaObjectKey(url: URL): string | undefined {
   } catch {
     return undefined
   }
+}
+
+// Only well-formed validators reach R2 (RFC 9110 §13.1): it throws on a malformed entity tag and reads
+// "1" as a date. If-Match outranks If-Unmodified-Since and If-None-Match outranks If-Modified-Since.
+function preconditions(request: Headers) {
+  let conditions = new Headers()
+  for (let name of ['If-Match', 'If-None-Match']) {
+    let value = request.get(name)
+    if (value !== null && entityTags(value)) conditions.set(name, value)
+  }
+  for (let [name, outranked] of [['If-Unmodified-Since', 'If-Match'], ['If-Modified-Since', 'If-None-Match']]) {
+    let value = request.get(name)
+    if (value !== null && !conditions.has(outranked) && httpDate(value) !== undefined) conditions.set(name, value)
+  }
+  return conditions
+}
+
+// `*`, or a list of strong or weak entity tags; undefined when malformed
+const ETAG = '(?:W/)?"[\\x21\\x23-\\x7e\\x80-\\xff]*"'
+const ETAG_LIST = new RegExp(`^[ \\t,]*${ETAG}(?:[ \\t]*,[ \\t,]*${ETAG})*[ \\t,]*$`)
+
+function entityTags(value: string): string[] | undefined {
+  if (value.trim() === '*') return ['*']
+  return ETAG_LIST.test(value) ? value.match(new RegExp(ETAG, 'g'))! : undefined
+}
+
+// The three HTTP-date forms: IMF-fixdate, RFC 850 and asctime
+const DAY = '(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)'
+const MONTH = '(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)'
+const HTTP_DATE = new RegExp(
+  `^(?:${DAY}, \\d{2} ${MONTH} \\d{4} \\d{2}:\\d{2}:\\d{2} GMT` +
+  `|(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday), \\d{2}-${MONTH}-\\d{2} \\d{2}:\\d{2}:\\d{2} GMT` +
+  `|${DAY} ${MONTH} [ \\d]\\d \\d{2}:\\d{2}:\\d{2} \\d{4})$`,
+)
+
+function httpDate(value: string) {
+  let time = HTTP_DATE.test(value) ? Date.parse(value) : NaN
+  return Number.isNaN(time) ? undefined : time
+}
+
+// Whether If-Match (strong comparison) or If-Unmodified-Since (as R2 judges it) is what failed
+function preconditionFailed(conditions: Headers, object: R2Object) {
+  let ifMatch = conditions.get('If-Match')
+  if (ifMatch !== null) return !entityTags(ifMatch)!.some((tag) => tag === '*' || tag === object.httpEtag)
+  let since = conditions.get('If-Unmodified-Since')
+  return since !== null && object.uploaded.getTime() >= httpDate(since)!
 }
 
 // The runtime turns R2's error codes into plain Errors whose message ends in the code: InvalidRange
