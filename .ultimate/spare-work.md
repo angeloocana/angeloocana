@@ -86,7 +86,7 @@ file pauses dispatches here.
 
 - [x] 21fd77e (#55159) Clip row browser tests cover both languages: starred clips stay first in order, every live clip appears once, hobbies take turns when a category outside the last two is available, and loaded cards use localized captions and category names and omit missing captions and Instagram links. Removing the duplicate guard failed the ID check. Bypassing the browser deal failed the turn-taking check. No production code changed.
 
-- [~] #55412 Hero plane and intro skip untested: `app/ui/public/rails/hero.ts` has no browser test (no `data-flight` or `cin-skip` case in `app/home.test.e2e.ts`). Untested: the plane in "Brazil ✈ Ottawa" sits at `data-flight="wait"` and takes off (`fly`) 2.5 s after load, only when the route is ≥90% in view and the tab visible (`:73-85`, `:87-92`); while paused or with reduced motion it shows `landed` and never flies, then flies once motion comes back if it hasn't yet (`:55-63`); a first wheel/key/pointer adds `cin-skip` once and brings take-off forward to ~1.2 s (`:11-18`, `:100-103`); a click replays the flight (`:96-99`); the device cluster's `--mx/--my` follow the mouse and reset on leave, not with reduced motion (`:22-31`). Add browser cases with Playwright's clock. No behaviour change. Small; `sol` is fine.
+- [x] 4108c68 (#55412) Hero browser tests cover take-off after 2.5 s, route and tab visibility, pause and reduced motion, click replay, and pointer tilt and reset. A first wheel, key or pointer press skips the title and brings take-off forward to 1.2 s. Removing `still()` from `fly()` failed both the pause and reduced-motion tests. No production code changed.
 
 ## Needs Ângelo
 
