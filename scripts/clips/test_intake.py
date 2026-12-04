@@ -8,12 +8,13 @@ import unittest
 import uuid
 from pathlib import Path
 
-import clips
+from test_clips import manual_clips
 
 
 class IntakeTest(unittest.TestCase):
     def test_render_stays_private_until_verified_approval(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        clips = manual_clips(root)
         name = 'c0c30f79e'
         relative = 'sources/uploads/synthetic-private.mov'
         original = root / relative
@@ -24,7 +25,6 @@ class IntakeTest(unittest.TestCase):
         before_tracked = tracked.read_bytes()
 
         index = root / 'index'
-        index.mkdir()
         catalogue = index / 'items.json'
         drafts = index / 'cut-drafts.json'
         recipes = index / 'montages.json'

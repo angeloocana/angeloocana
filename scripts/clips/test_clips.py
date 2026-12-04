@@ -24,6 +24,39 @@ def manual_clips(root):
     return module
 
 
+class ClipPieceTest(unittest.TestCase):
+    def setUp(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.clips = manual_clips(root)
+
+    def test_full_fills_video_defaults_and_normalizes_image_zoom(self):
+        full = self.clips.full
+        self.assertEqual(full(['vid', 'source.mp4', 0.25, 0.5, 0.4]),
+                         ['vid', 'source.mp4', 0.25, 0.5, 0.4, 1.0, 0.5])
+        for zoom_in, expected in ((2, 1), (False, 0)):
+            with self.subTest(zoom_in=zoom_in):
+                self.assertEqual(full(['img', 'still.jpg', 0.25, 0.4, zoom_in]),
+                                 ['img', 'still.jpg', 0.25, 0.4, expected])
+
+    def test_joined_merges_only_nearby_pieces_with_the_same_source_and_framing(self):
+        joined = self.clips.joined
+        first = ['vid', 'source.mp4', 0.25, 0.5, 0.4, 1.0, 0.5]
+        next_piece = ['vid', 'source.mp4', 0.75, 0.25, 0.4, 1.0, 0.5]
+        for start, length in ((0.75, 0.75), (0.79, 0.79)):
+            with self.subTest(start=start):
+                self.assertEqual(joined([first, [*next_piece[:2], start, *next_piece[3:]]]),
+                                 [['vid', 'source.mp4', 0.25, length, 0.4, 1.0, 0.5]])
+
+        for field, value in ((1, 'other.mp4'), (2, 0.85), (4, 0.6), (5, 1.5), (6, 0.3)):
+            with self.subTest(field=field, value=value):
+                separate = next_piece.copy()
+                separate[field] = value
+                self.assertEqual(joined([first, separate]), [first, separate])
+
+        photo = ['img', 'still.jpg', 0.25, 0.4, 1]
+        self.assertEqual(joined([first, photo, photo, next_piece]), [first, photo, photo, next_piece])
+
+
 class ClipRenderTest(unittest.TestCase):
     def test_short_clip_and_failed_poster_keeps_previous_pair(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))

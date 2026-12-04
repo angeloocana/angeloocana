@@ -147,7 +147,7 @@ filesystem in a temporary media root, and dropped:
 - `unlockedReader`, with `/review` rendered outside `withReviewLock`: `review-intake.test.ts`
   fails at `:96` (the page no longer recovers the journal, so the private cut is missing).
 
-With the code restored, all nine Python tests and the route test pass.
+With the code restored, the Python replays and the route test pass. Run them with `npm test`.
 
 ## When the model and the code disagree
 

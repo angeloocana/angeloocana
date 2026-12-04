@@ -23,7 +23,7 @@ served by Cloudflare. English at `/`, Portuguese at `/pt`. Read this before chan
 ```sh
 npm i
 npm run dev        # http://localhost:44100, restarts on change (npm run hmr for live reload)
-npm test           # fast: the router and the logic, no browser
+npm test           # router, logic and clip tests (Python 3.11+ via $PYTHON or python3, FFmpeg); no browser
 npm run test:browser # builds, then drives the built dist/ in Chromium (app/*.test.e2e.ts; Playwright,
                    # once per machine: npx playwright install chromium)
 npm run typecheck
