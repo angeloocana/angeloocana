@@ -94,6 +94,8 @@ file pauses dispatches here.
 
 - [x] b15602d (#56151) Career browser tests check that Tab aligns the partly shown next job within 3 px, while clicking the same link or tabbing into a fully shown job leaves the row in place. Tabbing into a partly shown clip leaves its row in place, and the arrow keys still move focus. Dropping the focus-visible guard failed the mouse case. At 390×844 all eight Career cards were 304 px in a 390 px row, so there is no oversized-card case. No production code changed.
 
+- [~] #56436 Review board filters and tallies untested: `app/ui/public/review-board.tsx:135-180` filters the /review cards by source, cut state (`CUT_FILTERS`) and "hide rejected", remembers them in `localStorage` `rv-filters` (falls back to defaults on a bad value or an unknown source, `:138-142`), keeps an unsaved rejection visible for retry (`:146-150`), and updates the header counts, cut-filter counts and category tabs `live/total` (`:161-178`). `review-board.test.ts` covers only the write queue. Untested: each filter hides the right cards; filters combine; they survive a reload; a corrupt or stale `rv-filters` falls back; rejecting a card updates the counts and tab. Add a browser test that serves `/review` from the dev router (`NODE_ENV=development`, temp `ANGELOOCANA_MEDIA` with a few fake clips, as `app/actions/controller.test.ts` and `review-intake.test.ts` do) with writes stubbed by `page.route`; never port 44144. No behaviour change. Small; `sol` is fine.
+
 ## Needs Ângelo
 
 - Two short Shopify engineering stories for the site: only Ângelo has the facts.
