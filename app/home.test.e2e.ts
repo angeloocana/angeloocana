@@ -564,6 +564,123 @@ describe('home page in a browser', () => {
     assert.ok(top >= header && top < 200, `the clip's top at ${top}px, the menu ends at ${header}px`)
   })
 
+  it('drags the clips row past four pixels and swallows only the click that follows the drag', async (t) => {
+    let page = await t.serve(await serveDist())
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await page.context().route('https://www.instagram.com/**', (route) => route.fulfill({ body: 'Instagram' }))
+    await open(page, '/')
+    await scrollTo(page, 'outside')
+    await allClips(page)
+    await page.evaluate(async () => { await document.fonts.ready })
+    let track = page.locator('#outside [data-rail-track]')
+    let card = track.locator('.clip:has(.clip-ig)').first()
+    await card.evaluate((el) => el.scrollIntoView({ block: 'center', inline: 'start', behavior: 'instant' }))
+    let left = await resting(page, 'outside')
+    let link = card.locator('.clip-ig')
+    let href = (await link.getAttribute('href'))!
+    let linkBox = (await link.boundingBox())!
+    let copy = card.locator('.clip-copy')
+    // Press in the padding below the caption, where there's no text, link or natively draggable image.
+    let start = await copy.evaluate((el, x) => ({
+      x: Math.round(x),
+      y: Math.round(el.getBoundingClientRect().bottom - parseFloat(getComputedStyle(el).paddingBottom) / 2),
+    }), linkBox.x + linkBox.width / 2)
+    let state = () => track.evaluate((el) => ({ left: el.scrollLeft, dragging: el.classList.contains('is-dragging') }))
+    // Down on padding and up over the link hit different elements. Read the actual trailing click at the
+    // track, where the browser sends it; no popup alone wouldn't prove that the handler swallowed it.
+    let clicks = await track.evaluateHandle((el) => {
+      let events: Event[] = []
+      el.addEventListener('click', (event) => { events.push(event) }, { capture: true })
+      return events
+    })
+    let prevented = () => clicks.evaluate((events) => events.map((event) => event.defaultPrevented))
+
+    await page.mouse.move(start.x, start.y)
+    assert.ok(await copy.evaluate((el, { x, y }) => document.elementFromPoint(x, y) === el, start), 'the press hits caption padding')
+    await page.mouse.down()
+    await page.mouse.move(start.x - 4, start.y)
+    assert.deepEqual(await state(), { left, dragging: false }, 'a four-pixel move does not drag')
+    await page.mouse.up()
+    assert.deepEqual(await prevented(), [false], 'the four-pixel move still clicks')
+
+    let dx = -48
+    await page.mouse.move(start.x, start.y)
+    await page.mouse.down({ button: 'right' })
+    await page.mouse.move(start.x + dx, start.y)
+    assert.deepEqual(await state(), { left, dragging: false }, 'the right button does not drag')
+    await page.mouse.up({ button: 'right' })
+
+    await page.mouse.move(start.x, start.y)
+    await page.mouse.down()
+    await page.mouse.move(start.x + dx, start.y)
+    let during = await state()
+    assert.equal(during.dragging, true)
+    assert.ok(Math.abs(during.left - left + dx) <= 1, `the row scrolled ${during.left - left}px for a ${dx}px drag`)
+    let drop = (await link.boundingBox())!
+    assert.ok(drop.x < start.x + dx && start.x + dx < drop.x + drop.width, 'the release is over the link')
+    await page.mouse.move(start.x + dx, drop.y + drop.height / 2)
+    let url = page.url()
+    await page.mouse.up()
+    assert.equal((await state()).dragging, false)
+    assert.deepEqual(await prevented(), [false, true], 'the click after a drag was swallowed')
+    assert.equal(page.url(), url)
+    assert.equal(page.context().pages().length, 1)
+    await clicks.dispose()
+
+    let [popup] = await Promise.all([page.waitForEvent('popup'), link.click()])
+    await popup.waitForURL(href)
+    await popup.close()
+
+    await link.hover()
+    left = await resting(page, 'outside')
+    linkBox = (await link.boundingBox())!
+    let x = Math.round(linkBox.x + linkBox.width / 2)
+    let y = Math.round(linkBox.y + linkBox.height / 2)
+    await page.mouse.move(x, y)
+    await page.mouse.down()
+    await page.mouse.move(x + dx, y)
+    assert.deepEqual(await state(), { left, dragging: false }, 'a press on a link does not drag the row')
+    await page.mouse.up()
+  })
+
+  it('does not drag a row from a button or selectable text', async (t) => {
+    let page = await t.serve(await serveDist())
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    let { pool } = await openPool(page, { width: 1440, height: 900 })
+    let track = page.locator('#more-projects [data-rail-track]')
+    let state = () => track.evaluate((el) => ({ left: el.scrollLeft, dragging: el.classList.contains('is-dragging') }))
+    let button = pool.locator('[data-pool-clear]')
+    await button.hover()
+    let left = await resting(page, 'more-projects')
+    let box = (await button.boundingBox())!
+    let y = box.y + box.height / 2
+    await page.mouse.move(box.x + box.width / 2, y)
+    await page.mouse.down()
+    await page.mouse.move(box.x - 10, y)
+    assert.deepEqual(await state(), { left, dragging: false }, 'a press on a button does not drag the row')
+    await page.mouse.up()
+
+    let text = track.locator('.pool-card .job-built')
+    await text.hover()
+    left = await resting(page, 'more-projects')
+    let line = await text.evaluate((el) => {
+      let range = document.createRange()
+      range.selectNodeContents(el.firstChild!)
+      return range.getClientRects()[0].toJSON() as { x: number; y: number; width: number; height: number }
+    })
+    y = line.y + line.height / 2
+    await page.mouse.move(line.x + line.width * 0.75, y)
+    await page.mouse.down()
+    await page.mouse.move(line.x + line.width * 0.25, y)
+    assert.deepEqual(await state(), { left, dragging: false }, 'a press on letters does not drag the row')
+    await page.mouse.up()
+    assert.ok(await text.evaluate((el) => {
+      let selection = getSelection()!
+      return el.contains(selection.anchorNode) && selection.toString().trim().length > 0
+    }), 'the mouse selected letters in the card')
+  })
+
   it('plays a clip near the screen, takes its player away once it is far, and gives it back', async (t) => {
     let page = await t.serve(await serveDist())
     await serveClipVideo(page)
