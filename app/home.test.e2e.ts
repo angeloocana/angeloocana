@@ -4,9 +4,11 @@ import * as assert from 'remix/assert'
 import { describe, it } from 'remix/test'
 import type { Locator, Page } from 'playwright'
 
+import catalog from './content/clips.json' with { type: 'json' }
 import { watchCspViolations } from './test-support/csp-violations.ts'
 import { ring, ringReaches, ringReady, watchRing } from './test-support/cursor-ring.ts'
 import { serveDist } from './test-support/serve-dist.ts'
+import type { ClipData } from './ui/public/clip-card.ts'
 import { COLORS, LIMITS } from './ui/public/pool-tiles-domain.ts'
 
 // A playable clip for the tests: media is not in git, and the test browser (Playwright's Chromium) plays
@@ -617,6 +619,78 @@ describe('home page in a browser', () => {
     assert.ok(await page.evaluate(() => document.querySelectorAll('#outside [data-clip]').length) < total, 'the failed load added nothing')
     await pressChip(page, '#outside [data-rail-cat]')
     await page.waitForFunction((n) => document.querySelectorAll('#outside [data-clip]').length === n, total)
+  })
+
+  it('deals the complete clips row and fills its cards in both languages', async (t) => {
+    let page = await t.serve(await serveDist())
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    let track = page.locator('#outside [data-rail-track]')
+    let cards = track.locator('[data-clip]')
+    let readCards = () => cards.evaluateAll((els) => els.map((el) => ({
+      id: el.getAttribute('data-clip')!,
+      star: el.getAttribute('data-star'),
+      cat: el.getAttribute('data-cat'),
+      name: el.querySelector('.clip-cat')?.textContent ?? null,
+      caption: el.querySelector('.clip-label')?.textContent ?? null,
+      hasInstagram: el.querySelector('.clip-ig') !== null,
+    })))
+    let liveIds = catalog.filter((clip) => !clip.rejected).map((clip) => clip.id).sort()
+
+    for (let lang of ['en', 'pt'] as const) {
+      let path = lang === 'pt' ? '/pt/' : '/'
+      await open(page, path)
+      let before = await readCards()
+      let inPage = new Set(before.map((card) => card.id))
+      let url = new URL((await track.getAttribute('data-more'))!, page.url()).href
+      let response = await page.request.get(url)
+      assert.equal(response.ok(), true, `${path}: built clips JSON`)
+      let data = await response.json() as { names: Record<typeof lang, Record<string, string>>; clips: ClipData[] }
+      let starred = data.clips.filter((clip) => clip.star !== 0).map((clip) => clip.id)
+      let incoming = data.clips.filter((clip) => !inPage.has(clip.id))
+      let first = incoming[0]
+      assert.ok(first, `${path}: clips still to load`)
+      // If the real cards don't cover an omission, omit that field on one incoming card without adding an ID.
+      if (!incoming.some((clip) => !clip.label[lang] || clip.captionRejected)) first.captionRejected = true
+      if (!incoming.some((clip) => !clip.ig)) delete first.ig
+      // The build already deals the clips. Group the feed by hobby so a missing browser deal can't pass.
+      data.clips.sort((a, b) => b.star - a.star || (a.star === 0 ? a.cat.localeCompare(b.cat) : 0))
+      await page.route(url, (route) => route.fulfill({ json: data }), { times: 1 })
+
+      await scrollTo(page, 'outside')
+      // Wait for an incoming card, not an exact count: duplicates must fail the count check below.
+      await track.locator(`[data-clip="${first.id}"]`).first().waitFor({ state: 'attached' })
+      let after = await readCards()
+      let ids = after.map((card) => card.id)
+      assert.equal(new Set(ids).size, ids.length, `${path}: no duplicate data-clip IDs`)
+      assert.deepEqual(ids.sort(), liveIds, `${path}: exactly the live clips`)
+
+      for (let row of [before, after]) {
+        let stars = starred.slice(0, row.length)
+        assert.deepEqual(row.filter((card) => card.star !== '0').map((card) => card.id), stars, `${path}: starred order`)
+        assert.deepEqual(row.slice(0, stars.length).map((card) => card.id), stars, `${path}: starred clips first`)
+      }
+
+      // The 10-point penalty for either of the last two categories outweighs any gap in score plus jitter.
+      // A repeat is allowed when every remaining clip is from one of those two categories.
+      let recent = after.slice(0, starred.length).slice(-2).map((card) => card.cat)
+      let rest = after.slice(starred.length)
+      for (let [i, card] of rest.entries()) {
+        if (recent.includes(card.cat)) {
+          assert.equal(rest.slice(i + 1).some((next) => !recent.includes(next.cat)), false, `${path}: ${card.id} repeated ${card.cat} while another hobby could take a turn`)
+        }
+        recent = [...recent.slice(-1), card.cat]
+      }
+
+      let byId = new Map(incoming.map((clip) => [clip.id, clip]))
+      for (let card of after) {
+        let clip = byId.get(card.id)
+        if (!clip) continue
+        assert.equal(card.name, data.names[lang][clip.cat], `${path}: ${clip.id} category name`)
+        assert.equal(card.caption, clip.captionRejected ? null : clip.label[lang] || null, `${path}: ${clip.id} caption`)
+        assert.equal(card.hasInstagram, Boolean(clip.ig), `${path}: ${clip.id} Instagram link`)
+      }
+    }
   })
 
   it('counts posts through the last mostly visible card and fills the progress bar in both languages', async (t) => {
