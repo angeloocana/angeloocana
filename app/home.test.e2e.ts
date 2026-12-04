@@ -2,7 +2,7 @@
 // first). Media is not in git, so /media answers 404 here; tests that need playback make their own video.
 import * as assert from 'remix/assert'
 import { describe, it } from 'remix/test'
-import type { Page } from 'playwright'
+import type { Locator, Page } from 'playwright'
 
 import { watchCspViolations } from './test-support/csp-violations.ts'
 import { ring, ringReaches, ringReady, watchRing } from './test-support/cursor-ring.ts'
@@ -162,6 +162,31 @@ let resting = (page: Page, row: string) => page.evaluate((row) => new Promise<nu
   tick()
 }), row)
 let frames = (page: Page) => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
+
+// Posts has a counter and all its cards are present in the built HTML. At this viewport the start
+// shows one post and a sliver of the next; further along the row, multiple posts fit.
+async function openPosts(page: Page, path: string) {
+  await page.setViewportSize({ width: 920, height: 900 })
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await open(page, path)
+  await scrollTo(page, 'posts')
+  return page.locator('#posts [data-rail-track]')
+}
+let postRailView = (track: Locator) => track.evaluate((el) => {
+  let row = el.getBoundingClientRect()
+  let cards = [...el.querySelectorAll(':scope > .post-card')]
+  let visible = cards.flatMap((card, i) => {
+    let box = card.getBoundingClientRect()
+    let overlap = Math.min(row.right, box.right) - Math.max(row.left, box.left)
+    return overlap / box.width >= 0.6 ? [i + 1] : []
+  })
+  return { visible, total: cards.length }
+})
+// Wait for a real scroll event so the live region's debounce is armed before advancing the clock.
+let scrollRail = (track: Locator, fraction: number) => track.evaluate((el, fraction) => new Promise<void>((done) => {
+  el.addEventListener('scroll', () => done(), { once: true })
+  el.scrollTo({ left: (el.scrollWidth - el.clientWidth) * fraction, behavior: 'instant' })
+}), fraction)
 
 // The Tic Tac Toe board, on Playwright's clock: time flows until half the board is on screen and the AI has
 // opened its first game (two seconds later), then stops, so each move after that lands only when the test
@@ -592,6 +617,92 @@ describe('home page in a browser', () => {
     assert.ok(await page.evaluate(() => document.querySelectorAll('#outside [data-clip]').length) < total, 'the failed load added nothing')
     await pressChip(page, '#outside [data-rail-cat]')
     await page.waitForFunction((n) => document.querySelectorAll('#outside [data-clip]').length === n, total)
+  })
+
+  it('counts posts through the last mostly visible card and fills the progress bar in both languages', async (t) => {
+    let page = await t.serve(await serveDist())
+    let counter = page.locator('#posts [data-rail-count]')
+    for (let path of ['/', '/pt/']) {
+      let track = await openPosts(page, path)
+      let { total, visible } = await postRailView(track)
+      let start = visible.at(-1)!
+      let checkCount = async (seen: number) => {
+        let text = `${seen} / ${total}`
+        await counter.getByText(text, { exact: true }).waitFor()
+        // Check the rendered fill, not just the custom property that drives it.
+        await frames(page)
+        let { fill, width } = await counter.locator('i').evaluate((el) => ({
+          fill: parseFloat(getComputedStyle(el, '::after').width),
+          width: el.getBoundingClientRect().width,
+        }))
+        assert.ok(width > 0 && Math.abs(fill - width * seen / total) < 0.1, `${path} ${text}: ${fill}px of ${width}px`)
+      }
+      assert.ok(start > 0 && start < total, `${path}: the row starts with ${start} of ${total} posts`)
+      await checkCount(start)
+
+      await scrollRail(track, 0.5)
+      let middle = (await postRailView(track)).visible.at(-1)!
+      assert.ok(middle > start && middle < total, `${path}: ${middle} posts counted at mid-row`)
+      await checkCount(middle)
+
+      await scrollRail(track, 1)
+      assert.ok(await track.evaluate((el) => Math.abs(el.scrollWidth - el.clientWidth - el.scrollLeft) < 1), 'at the end of the row')
+      await checkCount(total)
+    }
+  })
+
+  it('announces the settled post position only with focus in the row and only when it changes', async (t) => {
+    let page = await t.serve(await serveDist())
+    await page.clock.install()
+    let track = await openPosts(page, '/')
+    let live = page.locator('#posts [data-rail-live][aria-live="polite"]')
+    let words = JSON.parse((await page.locator('main').getAttribute('data-at'))!) as { one: string; some: string }
+    let position = async (form: 'one' | 'some') => {
+      let { visible, total } = await postRailView(track)
+      assert.ok(form === 'one' ? visible.length === 1 : visible.length > 1, `visible posts: ${visible}`)
+      return words[form].replace('{a}', String(visible[0])).replace('{b}', String(visible.at(-1))).replace('{n}', String(total))
+    }
+    let focus = (link: Locator) => link.evaluate((el) => {
+      el.focus({ preventScroll: true })
+      return el === document.activeElement
+    })
+    assert.ok(await focus(track.locator('.post-card > a').first()), 'a post link has focus')
+    await page.clock.pauseAt(await page.evaluate(() => Date.now() + 20))
+
+    await scrollRail(track, 0.25)
+    assert.equal(await live.textContent(), '', 'no announcement when scrolling starts')
+    await page.clock.runFor(125)
+    await scrollRail(track, 0.5)
+    await page.clock.runFor(249)
+    assert.equal(await live.textContent(), '', 'the last scroll restarts the debounce')
+    await page.clock.runFor(1)
+    let middle = await position('some')
+    assert.equal(await live.textContent(), middle)
+
+    await scrollRail(track, 0)
+    await page.clock.runFor(250)
+    let start = await position('one')
+    assert.equal(await live.textContent(), start)
+
+    let stopWatching = await live.evaluateHandle((el) => {
+      let writes = 0
+      let observer = new MutationObserver((records) => { writes += records.length })
+      observer.observe(el, { childList: true, characterData: true, subtree: true })
+      return () => { observer.disconnect(); return writes }
+    })
+    // Scroll out and back without settling anywhere else. The same position must not be announced again.
+    await scrollRail(track, 0.5)
+    await scrollRail(track, 0)
+    await page.clock.runFor(250)
+    assert.equal(await live.textContent(), start)
+    assert.equal(await stopWatching.evaluate((stop) => stop()), 0, 'the same position did not rewrite the live region')
+    await stopWatching.dispose()
+
+    assert.ok(await focus(page.locator('.lang-pt')), 'the language link outside Posts has focus')
+    await scrollRail(track, 0.5)
+    await page.clock.runFor(250)
+    assert.equal(await position('some'), middle, 'scrolled to a different position')
+    assert.equal(await live.textContent(), start, 'outside focus leaves the live region unchanged')
   })
 
   it('works with storage blocked: controls and the career index show', async (t) => {
