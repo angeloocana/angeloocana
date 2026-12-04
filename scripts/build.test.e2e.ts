@@ -6,6 +6,7 @@ import * as assert from 'remix/assert'
 import { describe, it } from 'remix/test'
 
 import { allPosts } from '../app/content/posts.ts'
+import { bundleHref, isBundle } from '../app/styles.ts'
 
 const DIST = new URL('../dist/', import.meta.url)
 const DIST_PATH = fileURLToPath(DIST)
@@ -33,6 +34,80 @@ async function redirectRules() {
 function matchesSource(source: string, path: string) {
   return source.endsWith('*') ? path.startsWith(source.slice(0, -1)) : path === source
 }
+
+describe('static build cache rules', () => {
+  it('revalidates the cleanup worker and caches only the three asset directories for a year', async () => {
+    let headers = await readFile(new URL('_headers', DIST), 'utf8')
+    let rules: string[] = []
+    let pattern = ''
+    for (let line of headers.split('\n')) {
+      if (!line.trim() || line.trimStart().startsWith('#')) continue
+      if (/^\S/.test(line)) pattern = line.trim()
+      else if (/^\s+Cache-Control\s*:/i.test(line)) rules.push(`${pattern}: ${line.slice(line.indexOf(':') + 1).trim()}`)
+    }
+    let immutable = 'public, max-age=31536000, immutable'
+    assert.deepEqual(rules.sort(), [
+      `/assets/*: ${immutable}`,
+      `/css/*: ${immutable}`,
+      `/fonts/*: ${immutable}`,
+      '/sw.js: no-cache',
+    ])
+  })
+
+  it('ships the fingerprinted scripts and current CSS bundles referenced by the HTML', async () => {
+    let emitted = await emittedFiles()
+    let checked = new Set<string>()
+    for (let file of emitted) {
+      if (!file.endsWith('.html')) continue
+      let html = await readFile(join(DIST_PATH, file), 'utf8')
+      // Import map keys are aliases, not files the browser fetches. Keep only the target URLs.
+      let references = html.replace(/<script\b[^>]*\stype=["']importmap["'][^>]*>([^]*?)<\/script\s*>/gi, (_, json) => {
+        let targets: string[] = []
+        JSON.parse(json, (_key, value) => {
+          if (typeof value === 'string') targets.push(JSON.stringify(value))
+          return value
+        })
+        return targets.join(' ')
+      })
+      // Includes preload links, inline script URLs and the islands' serialized module URLs.
+      for (let [, href] of references.matchAll(/["'`](\/(?:assets|css)\/[^"'`\s<>]+)["'`]/g)) {
+        if (checked.has(href)) continue
+        checked.add(href)
+        let path = decodeURIComponent(new URL(href, SITE).pathname)
+        let reference = `${file} references ${href}`
+        if (href.startsWith('/assets/')) {
+          assert.match(path, /\.@[\w-]+(?:\.[^./]+)+$/, `${reference} without a fingerprint`)
+        } else {
+          let [name] = href.slice('/css/'.length).split('.')
+          assert.ok(isBundle(name), `${reference} with an unknown bundle name`)
+          assert.equal(href, bundleHref(name), reference)
+        }
+        assert.ok(emitted.has(path), `${reference} but no file was emitted at ${path}`)
+      }
+    }
+    for (let prefix of ['/assets/', '/css/']) {
+      assert.ok([...checked].some((href) => href.startsWith(prefix)), `No ${prefix} URLs found in emitted HTML`)
+    }
+  })
+
+  it('ships every font referenced by the font stylesheets', async () => {
+    let emitted = await emittedFiles()
+    let styles = new URL('../public/styles/', import.meta.url)
+    for (let file of await readdir(styles)) {
+      if (!/^fonts.*\.css$/.test(file)) continue
+      let css = await readFile(new URL(file, styles), 'utf8')
+      for (let [, href] of css.matchAll(/url\(\s*["']?(\/fonts\/[^"')\s]+)["']?\s*\)/gi)) {
+        let path = decodeURIComponent(new URL(href, SITE).pathname)
+        assert.ok(emitted.has(path), `${file} references ${href} but no file was emitted at ${path}`)
+      }
+    }
+  })
+
+  it('ships the old Gatsby cleanup worker with its unregister call', async () => {
+    let worker = await readFile(new URL('sw.js', DIST), 'utf8')
+    assert.match(worker, /registration\.unregister\s*\(/)
+  })
+})
 
 describe('static build sitemap', () => {
   it('lists only the canonical home and post URLs, once each, with a file for every URL', async () => {
