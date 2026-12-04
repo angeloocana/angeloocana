@@ -105,6 +105,9 @@ describe('media worker', () => {
       VERSIONED_KEY,
       `versions%2F${VERSION}/${KEY}`,
       'clips/%ZZ.mp4',
+      // URL parsing resolves %2e%2e segments; the allowlist must still refuse what they reach
+      'clips/%2e%2e/index/items.json',
+      'clips/..%2Findex%2Fitems.json',
       'joj/unlisted.webp',
       `${KEY}?v=`,
       `${KEY}?v=unexpected`,
