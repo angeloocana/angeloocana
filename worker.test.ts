@@ -11,16 +11,29 @@ const env: Parameters<typeof worker.fetch>[1] = {
   MEDIA: {
     async get(key, { range, onlyIf }) {
       assert.equal(key, 'clips/c12345678.mp4')
+      let bytes = 'abcd'
       let object = {
-        size: 4,
+        size: bytes.length,
         httpEtag: ETAG,
         writeHttpMetadata(headers: Headers) { headers.set('Content-Type', 'video/mp4') },
       }
       if (onlyIf?.get('If-None-Match') === ETAG) return object
-      if (range?.get('Range') === 'bytes=0-1') {
-        return { ...object, range: { offset: 0, length: 2 }, body: new Response('ab').body! }
-      }
-      return { ...object, body: new Response('abcd').body! }
+      let header = range?.get('Range')
+      if (!header) return { ...object, body: new Response(bytes).body! }
+
+      let match = /^bytes=(?:(\d+)-(\d*)|-(\d+))$/.exec(header)
+      if (!match) throw new Error(`Unsupported test range: ${header}`)
+      let [, first, last, count] = match
+      let offset = first ? Number(first) : undefined
+      let limit = last ? Number(last) + 1 : undefined
+      let reportedRange = offset === undefined
+        ? { offset, length: undefined, suffix: Number(count) }
+        : { offset, length: limit === undefined ? undefined : limit - offset, suffix: undefined }
+      let { suffix } = reportedRange
+      if ((offset !== undefined && offset >= object.size) || suffix === 0) throw new RangeError(header)
+
+      let content = suffix !== undefined ? bytes.slice(-suffix) : bytes.slice(offset, limit)
+      return { ...object, range: reportedRange, body: new Response(content).body! }
     },
   },
 }
@@ -29,12 +42,17 @@ it('adds security headers without changing full, ranged or revalidated media res
   const cases: { status: number; requestHeaders: HeadersInit; content: string; contentRange: string | null }[] = [
     { status: 200, requestHeaders: {}, content: 'abcd', contentRange: null },
     { status: 206, requestHeaders: { Range: 'bytes=0-1' }, content: 'ab', contentRange: 'bytes 0-1/4' },
+    { status: 206, requestHeaders: { Range: 'bytes=-2' }, content: 'cd', contentRange: 'bytes 2-3/4' },
+    { status: 206, requestHeaders: { Range: 'bytes=2-' }, content: 'cd', contentRange: 'bytes 2-3/4' },
+    { status: 206, requestHeaders: { Range: 'bytes=-10' }, content: 'abcd', contentRange: 'bytes 0-3/4' },
     { status: 304, requestHeaders: { 'If-None-Match': ETAG }, content: '', contentRange: null },
   ]
 
   for (let { status, requestHeaders, content, contentRange } of cases) {
-    let response = await worker.fetch(new Request(MEDIA_URL, { headers: requestHeaders }), env)
-    assert.equal(response.status, status)
+    let request = new Request(MEDIA_URL, { headers: requestHeaders })
+    let response = await worker.fetch(request, env)
+    let range = request.headers.get('Range') ?? undefined
+    assert.equal(response.status, status, range)
     assert.equal(response.headers.get('X-Content-Type-Options'), 'nosniff')
     assert.equal(response.headers.get('Referrer-Policy'), 'strict-origin-when-cross-origin')
     assert.equal(response.headers.get('X-Frame-Options'), 'DENY')
@@ -44,8 +62,8 @@ it('adds security headers without changing full, ranged or revalidated media res
     assert.equal(response.headers.get('ETag'), ETAG)
     assert.equal(response.headers.get('Accept-Ranges'), 'bytes')
     assert.equal(response.headers.get('Content-Type'), 'video/mp4')
-    assert.equal(response.headers.get('Content-Range'), contentRange)
-    assert.equal(await response.text(), content)
+    assert.equal(response.headers.get('Content-Range'), contentRange, range)
+    assert.equal(await response.text(), content, range)
   }
 
   for (let [origin, expected] of [
@@ -57,6 +75,30 @@ it('adds security headers without changing full, ranged or revalidated media res
     let response = await worker.fetch(new Request(new URL(url.pathname + url.search, origin)), env)
     assert.equal(response.headers.get('Strict-Transport-Security'), expected, origin)
   }
+})
+
+it('returns 416 when a range starts past the end of the object', async () => {
+  let response = await worker.fetch(new Request(MEDIA_URL, { headers: { Range: 'bytes=10-' } }), env)
+  assert.equal(response.status, 416)
+})
+
+it('returns only headers for full and ranged HEAD requests', async () => {
+  let full = await worker.fetch(new Request(MEDIA_URL, { method: 'HEAD' }), env)
+  assert.equal(full.status, 200)
+  assert.equal(full.headers.get('Content-Length'), '4')
+  assert.equal(full.body, null)
+
+  let partial = await worker.fetch(new Request(MEDIA_URL, { method: 'HEAD', headers: { Range: 'bytes=0-1' } }), env)
+  assert.equal(partial.status, 206)
+  assert.equal(partial.headers.get('Content-Range'), 'bytes 0-1/4')
+  assert.equal(partial.headers.get('Content-Length'), null)
+  assert.equal(partial.body, null)
+})
+
+it('allows only GET and HEAD for media requests', async () => {
+  let response = await worker.fetch(new Request(MEDIA_URL, { method: 'POST' }), env)
+  assert.equal(response.status, 405)
+  assert.equal(response.headers.get('Allow'), 'GET, HEAD')
 })
 
 const KEY = 'clips/c12345678.mp4'
