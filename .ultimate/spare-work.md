@@ -68,6 +68,8 @@ file pauses dispatches here.
 
 - [x] 4a3f4cd (#53015) Browser tests cover matching pause button labels and state, pause persistence on same-tab reload, clip playback after resuming, and buttons and animation returning when reduced motion is turned off. Removing the `ao-paused` write failed the reload test. No production changes.
 
+- [~] #53248 Add-video upload guards partly untested (security: run on `lead`): `stagePrivateVideo()` / `writeUpload()` in `app/content/review-intake.ts:84-224` take an untrusted body into the media folder. `app/content/review-intake.test.ts:70-95` covers an oversized declared length, non-video bytes and a stalled body. Untested: an undeclared body (no Content-Length) that streams past 256 MiB is cut off with 413 and leaves no scratch (`:89`); a body longer than its Content-Length gives 400 (`:90`) and shorter gives 400 (`:107`); a non-numeric or negative Content-Length gives 400 (`:204`); an `x-video-extension` other than mp4/mov (e.g. `../mp4`, `MP4`, missing) gives 415 (`:202`); an already-used or locked body gives 400 (`:207`); in every failure `work/` holds no `.intake-*` dir and `sources/uploads/` and `index/items.json` are unchanged. Stream synthetic chunks; never allocate 256 MiB at once. If one is accepted that shouldn't be, fix minimally and say so. Small.
+
 ## Needs Ângelo
 
 - Two short Shopify engineering stories for the site: only Ângelo has the facts.
