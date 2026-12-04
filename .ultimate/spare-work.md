@@ -78,6 +78,8 @@ file pauses dispatches here.
 
 - [x] 5b41dd8 (#54063) Pointer ring browser tests: on the home page the first move shows the ring and it reaches the pointer within a second; over a clip's Instagram link it shows that label, over a menu link mode `link` with no label, over a `.cin-btn` mode `none`; reduced motion turned on live hides it and moves keep it still, and turned off it comes back starting at the pointer; a touch context (`hasTouch`) never shows it. On a post, at ten frames a second, it still catches up within a second, and moving off the page hides it (Chromium sends `pointerleave`). Going back to per-frame easing (`k = 0.18`) failed the post case. No production code changed.
 
+- [~] #54366 Cycling device screens and the hero's idle video have no test: `app/ui/public/rails/media.ts:120-132` steps every on-screen `[data-cycle]` stack (the track2.fit and Jump Over Jump phone/watch screens) every 2.6 s, skipping when the tab is hidden, paused, or reduced motion; `advance()` (`:169-178`) shows the next screen, loads the one after it, and wraps around; `preload()` (`:133-139`) loads the second screen after load. The hero's `video[data-autoplay="idle"]` (`:62-74`) must not get its file before the page has loaded and the browser is idle. Only the clip players' near/far rule is tested (`app/home.test.e2e.ts:454-474`). Add browser cases with Playwright's clock: one step per 2.6 s on screen, none while paused or off screen, wrap-around after the last screen, the next-but-one screen's `src` filled before it shows, and no hero video request before `load`. No behaviour change. Small.
+
 ## Needs Ângelo
 
 - Two short Shopify engineering stories for the site: only Ângelo has the facts.
