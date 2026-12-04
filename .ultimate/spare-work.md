@@ -102,6 +102,8 @@ file pauses dispatches here.
 
 - [x] c215ce5 (#57144) Media worker 416s: R2 throws a plain `Error` for an unsatisfiable range, `get: The requested range is not satisfiable (10039)` (wrangler 4.151.1, local R2). Malformed, multi and reversed ranges are ignored and the whole object comes back. `worker.ts` now answers 416 only for a `Range` plus code 10039, with `Content-Range: bytes */<size>` from a `head()` made only on that path. Any other R2 error gets a logged 503 with the security headers and nothing cacheable. Restoring the catch-all 416 failed both new tests. Residual (review P2): a malformed conditional header (`If-None-Match: abc`) and a key over 1,024 bytes also get a 503 instead of 400/404.
 
+- [x] b691427 (#57556) Media worker conditionals: only well-formed entity tags and real HTTP dates (weekday, day and time checked) reach R2 as `onlyIf`, and a date is dropped when its entity tag is present, even a malformed one. A body-less R2 answer is 412 when If-Match (strong) or If-Unmodified-Since failed, otherwise 304; the 412 has no ETag or cache headers. The fake R2 mirrors miniflare's `_testR2Conditional`. Live 4 Dec: `If-Match: "x"` 304 → 412, `If-Unmodified-Since: 1` 304 → 200, `If-None-Match: no-quotes` 503 → 200. Removing the 412 branch, the precedence check or the date check each fails its own test. Residual: a media key over 1,024 bytes still gets a 503.
+
 ## Needs Ângelo
 
 - Two short Shopify engineering stories for the site: only Ângelo has the facts.
