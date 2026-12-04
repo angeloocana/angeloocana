@@ -124,12 +124,13 @@ describe('static build recovery URLs', () => {
   ]) {
     it(`redirects the old ${oldSlug} URLs to the renamed post`, async () => {
       let rules = await redirectRules()
+      let firstSplat = rules.findIndex(({ source }) => source.endsWith('*'))
       for (let [lang, targetLang] of [['fr', 'en'], ['en', 'en'], ['pt', 'pt']]) {
         for (let slash of ['/', '']) {
           let path = `/${lang}/blog/${oldSlug}${slash}`
-          let rule = rules.find(({ source }) => matchesSource(source, path))
-          assert.equal(rule?.source, path, `Missing exact redirect for ${path}`)
-          assert.equal(rule?.target, `/${targetLang}/blog/${newSlug}/`, path)
+          let index = rules.findIndex(({ source }) => source === path)
+          assert.ok(index >= 0 && index < firstSplat, `Expected an exact redirect before the first splat for ${path}`)
+          assert.equal(rules[index].target, `/${targetLang}/blog/${newSlug}/`, path)
         }
       }
     })

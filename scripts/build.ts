@@ -192,12 +192,8 @@ await save(
       `/${lang}/${page} ${home}${section} 301`,
       `/${lang}/${page}/ ${home}${section} 301`,
     ])),
-    '/concepts/* / 301',
-    ...legacyHomes.flatMap(([lang, home]) => [
-      `/${lang}/tags/* ${home}#posts 301`,
-      `/${lang}/resume/* ${home}#career 301`,
-    ]),
-    // Renamed posts need exact rules before the French splat, which would keep the old slug.
+    // Cloudflare treats exact rules after the first splat as dynamic. Keep these aliases
+    // before every splat so the French fallback cannot redirect to the old English slug.
     ...[
       ['js/spred_operator', 'js/spred-operator'],
       ['linux/arch/install_arch_linux_README', 'linux/arch/install-arch-linux-wifi-xfce4'],
@@ -206,6 +202,11 @@ await save(
       let target = `/${lang === 'fr' ? 'en' : lang}/blog/${newSlug}/`
       return [`${source} ${target} 301`, `${source}/ ${target} 301`]
     })),
+    '/concepts/* / 301',
+    ...legacyHomes.flatMap(([lang, home]) => [
+      `/${lang}/tags/* ${home}#posts 301`,
+      `/${lang}/resume/* ${home}#career 301`,
+    ]),
     // Other French post URLs go to the English posts at the same slug.
     '/fr/blog/* /en/blog/:splat 301',
     '',
