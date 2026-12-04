@@ -89,6 +89,18 @@ it('returns 416 with the object size when a range starts past the end of the obj
   assert.equal(response.status, 416)
   assert.equal(response.headers.get('Content-Range'), 'bytes */4')
   assert.equal(response.headers.get('Cache-Control'), null)
+
+  let heads = 0
+  let headFails = { ...env, MEDIA: { ...env.MEDIA, async head(): Promise<never> { heads++; throw new Error('Network connection lost.') } } }
+  for (let range of ['bytes=0-1', undefined]) {
+    let ok = await worker.fetch(new Request(MEDIA_URL, { headers: range ? { Range: range } : {} }), headFails)
+    assert.equal(ok.status, range ? 206 : 200)
+  }
+  assert.equal(heads, 0, 'served requests never pay for head()')
+  let unsized = await worker.fetch(new Request(MEDIA_URL, { headers: { Range: 'bytes=10-' } }), headFails)
+  assert.equal(unsized.status, 416)
+  assert.equal(unsized.headers.get('Content-Range'), null)
+  assert.equal(heads, 1)
 })
 
 it('answers an R2 failure with an uncached 503, never a 416', async () => {
