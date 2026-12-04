@@ -67,3 +67,5 @@ file pauses dispatches here.
 - Two short Shopify engineering stories for the site: only Ângelo has the facts.
 - 2017 TLS keys in public git history: did he reuse them anywhere, and does he want #19813's purge plan run (force push)?
 - Second-Mac publish gap from #34719: worth a protocol change only if he ever publishes from two machines.
+
+- [x] b61aa1f (#52550, hole found and fixed) Review access tests (security, `lead`): `reviewDenied()` read the Host through `URL.parse`, so `localhost:44100/evil/..` and `localhost\@example.com/..` counted as localhost; through Node's HTTP server the request URL also normalised to localhost and `/review` answered 200. The whole Host must now equal the parsed loopback authority. `app/actions/review-page.test.ts` covers `[::1]`, eleven look-alike Hosts, NODE_ENV unset/production/test, and media `Sec-Fetch-Site` none/same-origin/cross-site plus another loopback port. Dropping the Host check fails two tests.
