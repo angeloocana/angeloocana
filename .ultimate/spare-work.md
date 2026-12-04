@@ -98,6 +98,8 @@ file pauses dispatches here.
 
 - [x] 6b07f96 (#56686) Cut editor piece rules moved into `cut-editor-pieces.ts` with 11 tests for moment overlap, merging, insertion, framing, removal, trim limits and focus. Lowering the 0.4 s remainder minimum failed the 0.39 s test. In Chromium, picking and unpicking a synthetic moment merged the cut to 4 s and returned it to 2 s. No behaviour change.
 
+- [~] #56924 Instagram link matching untested: `links()` in `scripts/clips/clips.py:640-663` gives clips their public Instagram link (`ig`, shown on the site via `instagramUrl`, `app/content/clips.ts:111`) by matching each video's export time to a post's time. No Python test covers it. Untested: only matches within 3600 s; the closest pair wins; a reel (kind ≠ `p`) links to one video only, a post (kind `p`) can link several; stories never get a link; clips whose video has no match keep their existing `ig`; with autopublish on it writes the private review queue, not `app/content/clips.json` (`save_clips`, `:130-134`). Add cases to `scripts/clips/test_clips.py` with a temp media root (fake `index/items.json` and `index/ig-posts.json`). No behaviour change unless a case exposes a bug. Small; `sol` is fine.
+
 ## Needs Ângelo
 
 - Two short Shopify engineering stories for the site: only Ângelo has the facts.
