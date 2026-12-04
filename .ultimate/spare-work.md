@@ -88,6 +88,8 @@ file pauses dispatches here.
 
 - [x] 4108c68 (#55412) Hero browser tests cover take-off after 2.5 s, route and tab visibility, pause and reduced motion, click replay, and pointer tilt and reset. A first wheel, key or pointer press skips the title and brings take-off forward to 1.2 s. Removing `still()` from `fly()` failed both the pause and reduced-motion tests. No production code changed.
 
+- [~] #55641 Menu's current section untested: `app/ui/public/rails/nav.ts:39-79` lights the menu link of the section holding the middle of the screen (`aria-current="location"`), none on the first screen, the last section at the very bottom (the footer is too short to reach the middle, `:43`), and on phones marks More `data-current` when the lit section is inside it (`:78`). The language flags' hashes follow the section in view, and in Career/Outside the job/clip in view (`:66-71`), but only the clip carry is tested. Untested: `aria-current` at top (none), mid-page per section, bottom (last); only one link lit at a time; More's `data-current` at phone width; the flag carries `#learning`/`#projects`-style section ids and `#job-…` in Career. Add browser cases to `app/home.test.e2e.ts`. No behaviour change. Small; `sol` is fine.
+
 ## Needs Ângelo
 
 - Two short Shopify engineering stories for the site: only Ângelo has the facts.
