@@ -74,6 +74,8 @@ file pauses dispatches here.
 
 - [x] 2258307 (#53638) Tic Tac Toe browser tests run on Playwright's clock. They cover the AI's opening once the board is seen, your mark taking an empty square (aria-disabled) and the AI's answer, presses on a taken square or during the AI's turn changing nothing, and New game dropping the old game's pending reply before the AI opens fresh. Dropping the `r === round` guard in `later()` failed the new-game test. No production code changed.
 
+- [~] #53843 Pool tile designer has no browser test: its rules are unit-tested (`app/ui/public/pool-tiles-domain.test.ts`), but the board in `app/ui/public/pool-tiles-game.ts:24-194` has no test against the built site (no `pool` case in `app/*.test.e2e.ts`). Untested: picking a swatch sets `aria-pressed` on it alone (`:127-131`); clicking a tile paints it and its `aria-label` names the colour (`:93-98`, `:43-47`); a mouse drag paints every tile it crosses, even ones it jumps over (`:100-114`); arrow keys move the single Tab stop (`:116-125`); a stepper grows/shrinks the grid and goes `aria-disabled` at the limit (`:133-140`, `:66-70`); Clear repaints the grid empty; on a phone viewport **Paint bigger** moves the board into the dialog and Done/Escape puts it back with focus on the button (`:176-191`). Add browser cases to `app/home.test.e2e.ts`, words from `data-words`. No behaviour change. Small.
+
 ## Needs Ângelo
 
 - Two short Shopify engineering stories for the site: only Ângelo has the facts.
