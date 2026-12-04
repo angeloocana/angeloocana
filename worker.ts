@@ -124,23 +124,25 @@ function entityTags(value: string): string[] | undefined {
   return ETAG_LIST.test(value) ? value.match(new RegExp(ETAG, 'g'))! : undefined
 }
 
-// The three HTTP-date forms (IMF-fixdate, RFC 850, asctime), each capturing its day and time
-const DAY = '(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)'
+// The three HTTP-date forms (IMF-fixdate, RFC 850, asctime), each capturing its weekday, day and time
+const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+const DAY = `(${DAYS.join('|')})`
 const MONTH = '(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)'
 const TIME = '(\\d{2}:\\d{2}:\\d{2})'
 const HTTP_DATES = [
   new RegExp(`^${DAY}, (\\d{2}) ${MONTH} \\d{4} ${TIME} GMT$`),
-  new RegExp(`^(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday), (\\d{2})-${MONTH}-\\d{2} ${TIME} GMT$`),
+  new RegExp(`^(Sunday|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday), (\\d{2})-${MONTH}-\\d{2} ${TIME} GMT$`),
   new RegExp(`^${DAY} ${MONTH} ([ \\d]\\d) ${TIME} \\d{4}$`),
 ]
 
-// undefined unless a real moment: Date.parse would roll 31 Nov over to 1 Dec
+// undefined unless a real moment: Date.parse would roll 31 Nov over to 1 Dec, and ignores the weekday
 function httpDate(value: string) {
   let match = HTTP_DATES.map((form) => form.exec(value)).find(Boolean)
   let date = new Date(match ? Date.parse(value.endsWith('GMT') ? value : `${value} GMT`) : NaN)
   if (!match || Number.isNaN(date.getTime())) return
-  let [, day, time] = match
-  return date.getUTCDate() === Number(day) && date.toISOString().slice(11, 19) === time ? date.getTime() : undefined
+  let [, weekday, day, time] = match
+  let real = weekday.startsWith(DAYS[date.getUTCDay()]) && date.getUTCDate() === Number(day)
+  return real && date.toISOString().slice(11, 19) === time ? date.getTime() : undefined
 }
 
 // Whether If-Match (strong comparison) or If-Unmodified-Since (as R2 judges it) is what failed

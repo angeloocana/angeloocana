@@ -191,6 +191,9 @@ it('answers conditional requests the way RFC 9110 orders them, ignoring malforme
     // impossible dates are ignored, not rolled over (31 Nov would be 1 Dec)
     [200, { 'If-Unmodified-Since': 'Tue, 31 Nov 2026 12:00:00 GMT' }],
     [200, { 'If-Unmodified-Since': 'Tue, 01 Dec 2026 24:00:00 GMT' }],
+    [200, { 'If-Unmodified-Since': 'Wed, 01 Dec 2026 11:00:00 GMT' }],
+    [412, { 'If-Unmodified-Since': 'Tuesday, 01-Dec-26 11:00:00 GMT' }],
+    [200, { 'If-Unmodified-Since': 'Wednesday, 01-Dec-26 11:00:00 GMT' }],
     // the entity tag outranks the date beside it
     [200, { 'If-None-Match': '"x"', 'If-Modified-Since': AFTER }],
     [304, { 'If-None-Match': ETAG, 'If-Modified-Since': BEFORE }],
