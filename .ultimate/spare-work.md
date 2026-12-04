@@ -100,6 +100,8 @@ file pauses dispatches here.
 
 - [x] 000b000 (#56924) Instagram link tests cover the strict one-hour cutoff, closest pairing, single-video reels, multi-video posts, story exclusion, existing links on unmatched clips, link paths, and private queue versus checkout writes. Dropping the reel reuse rule linked a second video and failed the test. The tests also caught an unclosed `ig-posts.json` file; `links()` now closes it without changing matching rules.
 
+- [~] #57144 Media worker turns every R2 failure into 416: `worker.ts:43-49` catches any error from `env.MEDIA.get` and answers `416 Range Not Satisfiable` (comment: "a range past the end of the file"). An R2 outage, a timeout or a bad `onlyIf` header would also come back as 416, which tells the browser its range was wrong rather than that the server failed; iPhone Safari plays clips through ranges (AGENTS.md), so a transient R2 error looks like a broken clip, and nothing is logged. `worker.test.ts` covers 416 only through a fake that throws for a range past the end. Fix: answer 416 only when the request had a `Range` and the error is R2's range error (check what R2 actually throws, e.g. by message/code in the Workers docs or types), and add `Content-Range: bytes */<size>` if it can be had cheaply; anything else becomes 503 (or rethrows to a 500) with `console.error` and no cache headers. Tests: range error → 416; other error, with or without Range → 503/500, not cached; existing cases unchanged. Small; serves the private bucket, so `lead`.
+
 ## Needs Ângelo
 
 - Two short Shopify engineering stories for the site: only Ângelo has the facts.
