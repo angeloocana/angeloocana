@@ -1,6 +1,7 @@
 import * as assert from 'remix/assert'
 import { describe, it } from 'remix/test'
 
+import { ring, ringReaches, ringReady, watchRing } from './test-support/cursor-ring.ts'
 import { serveDist } from './test-support/serve-dist.ts'
 
 const gitPost = 'blog/git/git-setup/'
@@ -56,5 +57,26 @@ describe('posts in a browser', () => {
       assert.equal(player?.height, box?.height)
       assert.equal(player?.width, box?.width)
     }
+  })
+  // a post loads only the ring's script, no Remix client
+  it('trails the pointer with the ring, and hides it when the pointer leaves the page', async (t) => {
+    let page = await t.serve(await serveDist())
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await watchRing(page)
+    // a slow phone: ten frames a second (the ring is the only thing animating on a post). Easing per frame,
+    // the ring took seconds to catch up here; easing by time, it still does well within one.
+    await page.addInitScript(() => {
+      let frame = requestAnimationFrame.bind(window)
+      window.requestAnimationFrame = (callback) => window.setTimeout(() => frame(callback), 100)
+    })
+    await page.goto(`/en/${gitPost}`)
+    await ringReady(page)
+    await page.mouse.move(100, 100)
+    await page.waitForFunction(() => document.querySelector<HTMLElement>('.cur')?.dataset.on === 'true')
+    await page.mouse.move(1300, 800)
+    await ringReaches(page, 1300, 800)
+    // off the left edge: Chromium sends the document a pointerleave
+    await page.mouse.move(-5, 400)
+    await page.waitForFunction(() => document.querySelector<HTMLElement>('.cur')!.dataset.on === 'false')
   })
 })

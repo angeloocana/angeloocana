@@ -5,6 +5,7 @@ import { describe, it } from 'remix/test'
 import type { Page } from 'playwright'
 
 import { watchCspViolations } from './test-support/csp-violations.ts'
+import { ring, ringReaches, ringReady, watchRing } from './test-support/cursor-ring.ts'
 import { serveDist } from './test-support/serve-dist.ts'
 import { COLORS, LIMITS } from './ui/public/pool-tiles-domain.ts'
 
@@ -676,6 +677,84 @@ describe('home page in a browser', () => {
     await page.goBack()
     await page.waitForURL((url) => url.pathname === '/')
     await page.waitForFunction(() => document.documentElement.classList.contains('js-rails'))
+  })
+
+  it('trails the pointer with the ring, and grows it over a clip and a link but hides it over a button', async (t) => {
+    let page = await t.serve(await serveDist())
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await watchRing(page)
+    await open(page, '/')
+    await ringReady(page)
+    assert.equal((await ring(page)).on, null)
+    await page.mouse.move(100, 100)
+    await page.waitForFunction(() => document.querySelector<HTMLElement>('.cur')?.dataset.on === 'true')
+    // once the pointer stops, the ring eases all the way to it, by time and not by frame
+    await page.mouse.move(1300, 800)
+    await ringReaches(page, 1300, 800)
+
+    let modes = []
+    for (let selector of ['#outside .clip-ig[tabindex="0"]', 'header a[data-chapter-link="career"]', '.cin-btn']) {
+      let target = page.locator(selector).first()
+      await target.scrollIntoViewIfNeeded()
+      await target.hover()
+      let { on, mode, label } = await ring(page)
+      modes.push({ on, mode, label })
+    }
+    assert.deepEqual(modes, [
+      { on: 'true', mode: 'Instagram', label: 'Instagram' },
+      { on: 'true', mode: 'link', label: '' },
+      { on: 'true', mode: 'none', label: '' },
+    ])
+  })
+
+  it('hides the ring while reduced motion is on, and brings it back at the pointer when it is turned off', async (t) => {
+    let page = await t.serve(await serveDist())
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await watchRing(page)
+    await open(page, '/')
+    await ringReady(page)
+    await page.mouse.move(200, 200)
+    await ringReaches(page, 200, 200)
+
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await page.waitForFunction(() => document.querySelector<HTMLElement>('.cur')!.dataset.on === 'false')
+    // every transform the ring takes from here on
+    await page.evaluate(() => {
+      let cur = document.querySelector<HTMLElement>('.cur')!
+      let seen: string[] = (window as Window & { seen?: string[] }).seen = []
+      new MutationObserver(() => seen.push(cur.style.transform)).observe(cur, { attributeFilter: ['style'] })
+    })
+    await page.mouse.move(600, 300, { steps: 5 })
+    await frames(page)
+    let hidden = await ring(page)
+    assert.deepEqual({ on: hidden.on, x: hidden.x, y: hidden.y }, { on: 'false', x: 200, y: 200 })
+
+    await page.emulateMedia({ reducedMotion: 'no-preference' })
+    await frames(page) // the media query's change event comes with the next rendering step
+    await page.mouse.move(900, 500)
+    await ringReaches(page, 900, 500)
+    assert.equal((await ring(page)).on, 'true')
+    // it started where the pointer is, not where it was before reduced motion
+    assert.deepEqual(await page.evaluate(() => (window as Window & { seen?: string[] }).seen), ['translate3d(900px, 500px, 0px)'])
+  })
+
+  it('never shows the ring on a touch screen', async (t) => {
+    let server = await serveDist()
+    let page = await t.serve(server)
+    let context = await page.context().browser()!.newContext({ baseURL: server.baseUrl, hasTouch: true, viewport: { width: 1440, height: 900 } })
+    try {
+      let touch = await context.newPage()
+      await watchRing(touch)
+      await open(touch, '/')
+      await ringReady(touch)
+      assert.equal(await touch.evaluate(() => matchMedia('(pointer: coarse)').matches), true)
+      await touch.mouse.move(300, 300)
+      await touch.mouse.move(700, 400, { steps: 5 })
+      await frames(touch)
+      assert.deepEqual(await ring(touch), { on: null, mode: null, label: '', x: null, y: null })
+    } finally {
+      await context.close()
+    }
   })
 
   // Without JS: More (a native <details>) opens the sections under it on a phone, and every clip's Instagram
