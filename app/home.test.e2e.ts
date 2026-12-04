@@ -68,12 +68,28 @@ let open = async (page: Page, path: string, { webgl = false, firstVisit = false 
 }
 let scrollTo = (page: Page, id: string) => page.evaluate((id) => document.getElementById(id)!.scrollIntoView({ behavior: 'instant' }), id)
 // the card at the start of a row: where its first card sits when the row is not scrolled
-let firstCard = (page: Page, row: string) => page.evaluate((row) => {
-  let track = document.querySelector<HTMLElement>(`#${row} [data-rail-track]`)!
+let cardAtStart = ({ row, expected }: { row: string; expected?: string }) => {
+  let track = document.querySelector<HTMLElement>(`#${row} [data-rail-track]`)
+  if (!track) return
   let cards = ([...track.children] as HTMLElement[]).filter((el) => el.offsetWidth)
+  if (!cards.length) return
   let start = track.getBoundingClientRect().left + cards[0].offsetLeft - track.offsetLeft
-  return cards.find((el) => Math.abs(el.getBoundingClientRect().left - start) < 8)?.id
-}, row)
+  let id = cards.find((el) => Math.abs(el.getBoundingClientRect().left - start) < 8)?.id
+  return expected === undefined || id === expected ? id : undefined
+}
+let firstCard = (page: Page, row: string) => page.evaluate(cardAtStart, { row })
+let waitForFirstCard = (page: Page, row: string, expected: string) => page.waitForFunction(cardAtStart, { row, expected })
+
+let currentChapters = (page: Page) => page.locator('[data-chapter-link][aria-current]').evaluateAll((links) =>
+  links.map((link) => [link.getAttribute('data-chapter-link'), link.getAttribute('aria-current')]))
+async function checkChapter(page: Page, id: string) {
+  await page.locator(`[data-chapter-link="${id}"][aria-current="location"]`).waitFor({ state: 'attached', timeout: 3000 })
+  assert.deepEqual(await currentChapters(page), [[id, 'location']])
+}
+let waitForFlagHashes = (page: Page, hash: string) => page.waitForFunction((hash) => {
+  let flags = [...document.querySelectorAll<HTMLAnchorElement>('.lang-card')]
+  return flags.length === 2 && flags.every((flag) => flag.hash === hash)
+}, hash)
 let waitForClip = (page: Page, flag: string, clip: string) => page.waitForFunction(({ flag, clip }) => {
   let track = document.querySelector<HTMLElement>('#outside [data-rail-track]')!
   let target = document.getElementById(clip)
@@ -269,12 +285,52 @@ describe('home page in a browser', () => {
     assert.deepEqual(violations, [])
   })
 
+  it('lights only the menu link whose section has passed the middle of the screen', async (t) => {
+    let page = await t.serve(await serveDist())
+    await page.setViewportSize({ width: 1440, height: 720 })
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await open(page, '/')
+    await page.evaluate(async () => { await document.fonts.ready })
+    assert.equal(await page.evaluate(() => scrollY), 0)
+    assert.deepEqual(await currentChapters(page), [])
+
+    let chapters = await page.locator('[data-chapter-link]').evaluateAll((links: HTMLAnchorElement[]) =>
+      links.map((link) => link.hash.slice(1)))
+    assert.ok(chapters.length > 1)
+    for (let [i, id] of chapters.entries()) {
+      let position = (offset: number) => page.locator(`#${id}`).evaluate((el, offset) => {
+        window.scrollTo({ top: scrollY + el.getBoundingClientRect().top - innerHeight / 2 - offset, behavior: 'instant' })
+        return el.getBoundingClientRect().top - innerHeight / 2
+      }, offset)
+      // Both sides of the crossing, without the scroll clamping at the bottom for Contact.
+      assert.ok(await position(24) > 0, `${id} has not crossed the middle`)
+      await frames(page)
+      assert.deepEqual(await currentChapters(page), i ? [[chapters[i - 1], 'location']] : [], `before ${id}`)
+      let offset = await position(-24)
+      assert.ok(Math.abs(offset + 24) < 2, `${id} crossed the middle without clamping (${offset}px)`)
+      await checkChapter(page, id)
+    }
+  })
+
+  it('lights Contact at the very bottom even when the footer is below the middle', async (t) => {
+    let page = await t.serve(await serveDist())
+    await page.setViewportSize({ width: 1440, height: 1600 })
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await open(page, '/')
+    await page.evaluate(async () => { await document.fonts.ready })
+    await page.evaluate(() => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' }))
+    await page.waitForFunction(() => Math.abs(document.documentElement.scrollHeight - innerHeight - scrollY) < 1)
+    let belowMiddle = await page.locator('#contact').evaluate((el) => el.getBoundingClientRect().top - innerHeight / 2)
+    assert.ok(belowMiddle > 0, `the footer never reached the middle (${belowMiddle}px)`)
+    await checkChapter(page, 'contact')
+  })
+
   it('keeps the section, and the job, when the language changes', async (t) => {
     let page = await t.serve(await serveDist())
     await page.setViewportSize({ width: 1440, height: 900 })
     await open(page, '/')
     await scrollTo(page, 'learning')
-    await page.waitForFunction(() => document.querySelector<HTMLAnchorElement>('.lang-pt')!.hash === '#learning')
+    await waitForFlagHashes(page, '#learning')
     await page.click('.lang-pt')
     await page.waitForURL('**/pt/#learning')
     // the page scrolls there smoothly (base.css): it lands within a couple of seconds
@@ -283,11 +339,10 @@ describe('home page in a browser', () => {
     // a job picked in the career: the other language opens with that job as the row's first card
     await scrollTo(page, 'career')
     await page.click('#career a[href="#job-kinaxis"]')
-    await page.waitForFunction(() => document.querySelector<HTMLAnchorElement>('.lang-en')!.hash === '#job-kinaxis')
+    await waitForFlagHashes(page, '#job-kinaxis')
     await page.click('.lang-en')
     await page.waitForURL(/\/#job-kinaxis$/)
-    await page.waitForTimeout(300)
-    assert.equal(await firstCard(page, 'career'), 'job-kinaxis')
+    await waitForFirstCard(page, 'career', 'job-kinaxis')
   })
 
   it('keeps the clip in view when the language changes, both ways', async (t) => {
@@ -343,6 +398,8 @@ describe('home page in a browser', () => {
     await page.locator('#menu-more a[data-chapter-link="learning"]').click()
     assert.equal(await page.locator('.menu-drop').evaluate((d) => (d as HTMLDetailsElement).open), false)
     await page.waitForFunction(() => Math.abs(document.getElementById('learning')!.getBoundingClientRect().top) < 120, null, { timeout: 4000 })
+    await checkChapter(page, 'learning')
+    assert.equal(await toggle.getAttribute('data-current'), '')
     // Escape closes it and gives the focus back to the button
     await toggle.click()
     await page.keyboard.press('Escape')
@@ -350,23 +407,27 @@ describe('home page in a browser', () => {
 
     // Career scrolls sideways, a card at a time; the hero's Shopify tile lands on the job itself
     await scrollTo(page, 'career')
+    await checkChapter(page, 'career')
+    assert.equal(await toggle.getAttribute('data-current'), null)
     let track = page.locator('#career [data-rail-track]')
     assert.ok(await track.evaluate((el) => el.scrollWidth > el.clientWidth * 3), 'the career is a sideways row')
     await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }))
     await page.click('.tile-career .tile-link')
     await page.waitForFunction(() => location.hash === '#job-shopify')
-    await page.waitForTimeout(300)
-    assert.equal(await firstCard(page, 'career'), 'job-shopify')
-
-    // the switch keeps a job, then a clip, at phone width too
+    await waitForFirstCard(page, 'career', 'job-shopify')
     await scrollTo(page, 'career')
-    // swiped to Kinaxis: the row's scroll puts it where the first card starts
-    await track.evaluate((el) => { el.scrollLeft = document.getElementById('job-kinaxis')!.offsetLeft - (el.firstElementChild as HTMLElement).offsetLeft })
-    await page.waitForFunction(() => document.querySelector<HTMLAnchorElement>('.lang-pt')!.hash === '#job-kinaxis')
+    await waitForFlagHashes(page, '#job-shopify')
+
+    // Move one job along, without picking a link. Both flags follow the scroll, not the address.
+    await track.evaluate((el) => {
+      el.scrollTo({ left: document.getElementById('job-kinaxis')!.offsetLeft - (el.firstElementChild as HTMLElement).offsetLeft, behavior: 'instant' })
+    })
+    await waitForFlagHashes(page, '#job-kinaxis')
+    assert.equal(new URL(page.url()).hash, '#job-shopify')
+    // the switch keeps a job, then a clip, at phone width too
     await page.click('.lang-pt')
     await page.waitForURL(/\/pt\/#job-kinaxis$/)
-    await page.waitForTimeout(300)
-    assert.equal(await firstCard(page, 'career'), 'job-kinaxis')
+    await waitForFirstCard(page, 'career', 'job-kinaxis')
     let clip = await pickTravel(page, '.lang-en')
     await carryClip(page, clip, '.lang-en', /\/#clip-/)
   })
