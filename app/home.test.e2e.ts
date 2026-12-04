@@ -652,6 +652,93 @@ describe('home page in a browser', () => {
     await waitForPlayingClip(page, clip)
   })
 
+  // The hero's phone cycles its screens on Playwright's clock (rails/media.ts): one step per 2.6 s tick, the
+  // screen after the shown one already loading, and none while paused, off screen or under reduced motion.
+  it('cycles a device stack one screen per tick, loading the next ahead, and holds it while still', async (t) => {
+    let page = await t.serve(await serveDist())
+    await page.clock.install()
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await open(page, '/')
+    await page.clock.pauseAt(await page.evaluate(() => Date.now() + 20))
+    let stack = page.locator('#top .td-phone [data-cycle]')
+    let state = () => stack.evaluate((stack) => {
+      let shots = [...stack.querySelectorAll(':scope > img.screen')]
+      let on = shots.flatMap((shot, i) => shot.classList.contains('on') ? [i] : [])
+      return { on, loaded: shots.map((shot) => shot.hasAttribute('src') && !shot.hasAttribute('data-src')) }
+    })
+    let tick = () => page.clock.runFor(2600)
+    let start = await state()
+    let n = start.loaded.length
+    assert.ok(n >= 3, `${n} screens`)
+    assert.equal(start.on.length, 1)
+    // after load, the screen after the shown one is already there (preload, or the step before)
+    assert.ok(start.loaded[(start.on[0] + 1) % n], 'the next screen has its file before it shows')
+
+    // a full round, one screen per tick, wrapping after the last; each time the one after it is loading
+    for (let step = 1; step <= n; step++) {
+      let { on, loaded } = (await tick(), await state())
+      let shown = (start.on[0] + step) % n
+      assert.deepEqual(on, [shown], `tick ${step}`)
+      assert.ok(loaded[(shown + 1) % n], `tick ${step}: the next screen has its file`)
+    }
+    let at = (await state()).on
+    assert.deepEqual(at, start.on, 'back at the first screen it showed')
+
+    // paused: ticks pass and nothing steps; playing again, it steps
+    let pause = page.locator('.menu-pause')
+    await pause.click()
+    await tick()
+    await tick()
+    assert.deepEqual((await state()).on, at, 'still while paused')
+    await pause.click()
+    await tick()
+    assert.deepEqual((await state()).on, [(at[0] + 1) % n], 'steps again once playing')
+    at = (await state()).on
+
+    // scrolled off screen: still; back on screen: it steps
+    await scrollTo(page, 'outside')
+    await tick()
+    assert.deepEqual((await state()).on, at, 'still off screen')
+    await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }))
+    await tick()
+    assert.deepEqual((await state()).on, [(at[0] + 1) % n], 'steps again on screen')
+    at = (await state()).on
+
+    // reduced motion turned on: still
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await page.waitForSelector('html.is-paused')
+    await tick()
+    assert.deepEqual((await state()).on, at, 'still under reduced motion')
+  })
+
+  // The hero's clip is the biggest file on the first screen: it waits for the page's load event, and then for
+  // the browser to be idle. One image is held so the page stays loading while its scripts run.
+  it('gives the hero video its file only after the page has loaded', async (t) => {
+    let page = await t.serve(await serveDist())
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.addInitScript(() => { try { localStorage.setItem('ao-intro', '1') } catch {} })
+    let release!: () => void
+    let held = new Promise<void>((resolve) => (release = resolve))
+    await page.route('**/badges/app-store-en.svg', async (route) => { await held; await route.continue() })
+    let events: string[] = []
+    page.on('request', (request) => { if (/\.mp4(\?|$)/.test(request.url())) events.push(new URL(request.url()).pathname) })
+    page.on('load', () => events.push('load'))
+
+    await page.goto('/', { waitUntil: 'commit' })
+    await page.waitForFunction(() => document.documentElement.classList.contains('js-rails'))
+    let hero = page.locator('video[data-autoplay="idle"]')
+    let sources = await hero.evaluate((video) => [...video.querySelectorAll('source')].map((s) => new URL(s.src).pathname))
+    // the scripts are running and the browser has been idle twice, but the page has not loaded
+    await page.evaluate(() => new Promise((done) => requestIdleCallback(() => requestIdleCallback(done))))
+    assert.equal(await page.evaluate(() => document.readyState), 'interactive')
+    assert.deepEqual(events, [], 'no request for the video before load')
+
+    release()
+    let request = await page.waitForRequest((request) => sources.includes(new URL(request.url()).pathname))
+    assert.ok(sources.includes(new URL(request.url()).pathname))
+    assert.deepEqual(events.slice(0, 2), ['load', new URL(request.url()).pathname])
+  })
+
   // a post runs no Remix client, only its pointer ring: the home page's post links load it in full, so the
   // ring starts there (with a client navigation the home page's runtime stayed and the ring never came)
   it('opens a post from the home page as its own page, where the pointer ring follows, and comes back', async (t) => {
