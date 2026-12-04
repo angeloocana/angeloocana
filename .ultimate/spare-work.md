@@ -92,7 +92,7 @@ file pauses dispatches here.
 
 - [x] bbb3c6b (#55872) Desktop browser tests cover the row's drag distance and drag class, cancellation of the click after a drag onto an Instagram link, and the next plain click opening that link. Four pixels still count as a click. Right-button moves and presses on links, buttons and selectable text do not drag the row. Removing the click listener failed the cancellation check. No production code changed.
 
-- [~] #56151 Keyboard focus on a half-shown card untested: `app/ui/public/rails/rows.ts:387-397` slides the row to a card when Tab lands on a link or button in a card shown less than 98% (the next job peeking in), so the card lines up at the start instead of staying a sliver. The keyboard test (`app/home.test.e2e.ts:782-810`) covers clip arrows and the row buttons only. Untested: Tab into the next, half-shown career card brings it to the row's start (its left edge ≈ the track's); a mouse click on the same link (no `:focus-visible`) leaves the row where it is; a fully shown card doesn't move the row; clips are skipped (their own keys); a card wider than the row is left to the browser (`:396`). Add browser cases at desktop and phone widths. No behaviour change. Small; `sol` is fine.
+- [x] b15602d (#56151) Career browser tests check that Tab aligns the partly shown next job within 3 px, while clicking the same link or tabbing into a fully shown job leaves the row in place. Tabbing into a partly shown clip leaves its row in place, and the arrow keys still move focus. Dropping the focus-visible guard failed the mouse case. At 390×844 all eight Career cards were 304 px in a 390 px row, so there is no oversized-card case. No production code changed.
 
 ## Needs Ângelo
 
