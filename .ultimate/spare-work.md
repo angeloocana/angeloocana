@@ -82,6 +82,8 @@ file pauses dispatches here.
 
 - [x] 8888461 (#54624) `npm test` discovers all 11 Python clip tests with `$PYTHON` or `python3`. The tests use temporary media roots and pass with networking denied. Two new tests cover `joined()` and `full()`. Reducing the join tolerance to 0.01 s failed `npm test` on a 0.04 s gap. No production code changed.
 
+- [~] #54912 Row counter and screen-reader position untested: `app/ui/public/rails/rows.ts:134-163` writes "12 / 115" under long rows (`[data-rail-count]`, a card counts once 60% of it is in view, the last card makes it `n / n`, plus the progress bar width) and, 250 ms after the row comes to rest and only while focus is inside the row, announces "3 to 4 of 9" (or the one-card form) in `[data-rail-live]` from `main[data-at]`. `app/home.test.e2e.ts` only checks the career bar is visible (`:609`). Untested: the counter's numbers at start, mid-row and the end, in English and Portuguese; the announcement appears after scroll settles, not during it, only with focus in the row, and is never repeated unchanged. Add browser cases, words from `data-at`. No behaviour change. Small; `sol` is fine.
+
 ## Needs Ângelo
 
 - Two short Shopify engineering stories for the site: only Ângelo has the facts.
