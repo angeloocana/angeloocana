@@ -18,12 +18,13 @@ const WORK = dirname(STATE)
 const log = (text: string) => console.log(`[${new Date().toISOString()}] ${text}`)
 const sourceGit = (...args: string[]) => execFileSync('git', args, { cwd: REPO, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
 
-async function checkDeployment(sha: string): Promise<DeployCheck> {
-  let repo = /(?:^|[/:@])github\.com[:/]([\w.-]+\/[\w.-]+?)(?:\.git)?$/.exec(sourceGit('remote', 'get-url', 'origin'))?.[1]
+export async function checkDeployment(sha: string, { origin, gh }: {
+  origin: string
+  gh: (args: string[]) => { status: number | null; stdout: string }
+}): Promise<DeployCheck> {
+  let repo = /(?:^|[/:@])github\.com[:/]([\w.-]+\/[\w.-]+?)(?:\.git)?$/.exec(origin)?.[1]
   if (!repo || !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(sha)) throw new Error('Cannot identify the Workers Builds check on GitHub.')
-  let result = spawnSync('gh', ['api', `repos/${repo}/commits/${sha}/check-runs?filter=latest&per_page=100`], {
-    encoding: 'utf8', timeout: 30_000, stdio: ['ignore', 'pipe', 'ignore'],
-  })
+  let result = gh(['api', `repos/${repo}/commits/${sha}/check-runs?filter=latest&per_page=100`])
   if (result.status !== 0) throw new Error('Could not read Workers Builds from GitHub. Check gh authentication or the connection, then try again.')
   type Check = { id: number; name: string; status: string; conclusion: string | null }
   let checks: Check[]
@@ -78,7 +79,11 @@ async function main() {
   let git = openReviewGit(REPO, WORK)
   try {
     let media = openReviewMedia(MEDIA_DIR, makeR2ObjectStore())
-    let deps = { git, media, mediaRoot: MEDIA_DIR, deploy: checkDeployment, save: writeState }
+    let gh = (args: string[]) => spawnSync('gh', args, {
+      encoding: 'utf8', timeout: 30_000, stdio: ['ignore', 'pipe', 'ignore'],
+    })
+    let deploy = async (sha: string) => checkDeployment(sha, { origin: sourceGit('remote', 'get-url', 'origin'), gh })
+    let deps = { git, media, mediaRoot: MEDIA_DIR, deploy, save: writeState }
     if (process.argv[2] === '--takedown') {
       if (needsLegacyRecovery()) throw new Error('Recover the previous review publish before taking down clips.')
       let id = process.argv[3]
@@ -101,10 +106,12 @@ async function main() {
   }
 }
 
-try {
-  await main()
-} catch (error) {
-  let message = error instanceof Error ? error.message : 'The publisher could not start.'
-  console.error(message)
-  process.exitCode = 1
+if (import.meta.main) {
+  try {
+    await main()
+  } catch (error) {
+    let message = error instanceof Error ? error.message : 'The publisher could not start.'
+    console.error(message)
+    process.exitCode = 1
+  }
 }
