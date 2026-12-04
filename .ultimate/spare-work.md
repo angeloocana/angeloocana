@@ -66,6 +66,8 @@ file pauses dispatches here.
 
 - [x] ad03df6 (#52787) Built cache tests cover the four `_headers` rules, fingerprinted scripts, current CSS bundle URLs, emitted fonts and the Gatsby cleanup worker's unregister call. A direct reference to an unfingerprinted script failed the test. No production changes.
 
+- [~] #53015 Pause button state has no test: `app/ui/public/rails/motion.ts:47-81` makes every pause button show the same state, swaps its label between `data-pause-label` and `data-play` (`:51-59`), and keeps the pause across visits in the tab (`ao-paused` in sessionStorage, `:30`, `:76-79`). `app/home.test.e2e.ts` covers reduced motion (`:571-588`) and that a pause still works with storage blocked (`:516-517`), but nothing tests: pressing one pause button flips every pause button's label and `data-paused`; the page reloads still paused, and pressing again resumes (videos play again, `is-paused` gone); turning reduced motion off while the page is open shows the pause buttons again (`:63-69`). Add browser cases next to the existing ones. No behaviour change. Small; `sol` is fine.
+
 ## Needs Ângelo
 
 - Two short Shopify engineering stories for the site: only Ângelo has the facts.
