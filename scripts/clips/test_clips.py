@@ -1,4 +1,4 @@
-"""Synthetic render regression (python3 -B -m unittest discover -s scripts/clips)."""
+"""Synthetic clip regressions (python3 -B -m unittest discover -s scripts/clips)."""
 import io
 import json
 import os
@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import warnings
 from contextlib import contextmanager
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
@@ -14,20 +15,84 @@ from unittest.mock import patch
 from review_io import review_lock
 
 
-def manual_clips(root):
-    """Load independent CLI settings for a real media layout without autopublish."""
+def load_clip_tools(root, *, autopublish=False):
+    """Load fresh CLI settings for a temporary media root."""
     (root / 'index').mkdir()
     spec = spec_from_file_location('clips', Path(__file__).with_name('clips.py'))
     module = module_from_spec(spec)
-    with patch.dict(os.environ, ANGELOOCANA_MEDIA=str(root), REVIEW_AUTOPUBLISH='0'):
+    with patch.dict(os.environ, ANGELOOCANA_MEDIA=str(root), REVIEW_AUTOPUBLISH='1' if autopublish else '0'):
         spec.loader.exec_module(module)
     return module
+
+
+class ClipLinkTest(unittest.TestCase):
+    def fixtures(self, videos, posts, *, autopublish=False):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.clips = load_clip_tools(root, autopublish=autopublish)
+        self.public = root / 'app' / 'content' / 'clips.json'
+        self.public.parent.mkdir(parents=True)
+        self.queue = root / 'work' / 'review-queue.json'
+        self.enterContext(patch.multiple(self.clips, REPO=str(root), CLIPS_JSON=str(self.public)))
+        items = [{'id': name, 'src': f'{name}.mp4', 'ts': ts, 'source': source} for name, ts, source in videos]
+        (root / 'index' / 'items.json').write_text(json.dumps(items), encoding='utf-8')
+        (root / 'index' / 'ig-posts.json').write_text(json.dumps([
+            {'kind': kind, 'code': code, 'ts': ts} for kind, code, ts in posts
+        ]), encoding='utf-8')
+        return {it['id']: {'id': self.clips.clip_id(it)} for it in items}
+
+    def test_only_matches_within_an_hour_and_leaves_unmatched_links_alone(self):
+        clips = self.fixtures([
+            ('inside', 6401, 'Instagram posts'),
+            ('edge', 13600, 'Instagram posts'),
+            ('outside', 6399, 'Instagram posts'),
+            ('story', 10000, 'Instagram stories'),
+        ], [('p', 'WithinHour', 10000)])
+        clips['edge']['ig'] = '/p/Previous/'
+        self.public.write_text(json.dumps(list(clips.values())), encoding='utf-8')
+
+        with warnings.catch_warnings(record=True, action='always', category=ResourceWarning) as seen:
+            self.clips.links()
+        self.assertEqual([str(w.message) for w in seen if issubclass(w.category, ResourceWarning)], [])
+
+        clips['inside']['ig'] = '/p/WithinHour/'
+        self.assertEqual(json.loads(self.public.read_bytes()), list(clips.values()))
+        self.assertFalse(self.queue.exists())
+
+    def test_closest_pair_wins_and_only_posts_can_link_multiple_videos(self):
+        clips = self.fixtures([
+            ('farther-reel', 10060, 'Instagram reels'),
+            ('closer-reel', 10010, 'Instagram reels'),
+            ('first-post-video', 20100, 'Instagram posts'),
+            ('second-post-video', 20110, 'Instagram posts'),
+        ], [('reel', 'OneVideo', 10000), ('p', 'FartherPost', 20000), ('p', 'SharedPost', 20100)])
+        self.public.write_text(json.dumps(list(clips.values())), encoding='utf-8')
+
+        self.clips.links()
+
+        clips['closer-reel']['ig'] = '/reel/OneVideo/'
+        clips['first-post-video']['ig'] = clips['second-post-video']['ig'] = '/p/SharedPost/'
+        self.assertEqual(json.loads(self.public.read_bytes()), list(clips.values()))
+
+    def test_autopublish_writes_links_to_the_private_queue_not_clips_json(self):
+        clips = self.fixtures([('video', 10000, 'Instagram reels')], [('reel', 'Queued', 10000)], autopublish=True)
+        before = json.dumps(list(clips.values())).encode()
+        self.public.write_bytes(before)
+
+        # Supply a synthetic HEAD snapshot for the first private revision.
+        with patch.object(subprocess, 'run', return_value=subprocess.CompletedProcess([], 0, stdout=before)):
+            self.clips.links()
+
+        self.assertEqual(self.public.read_bytes(), before)
+        queue = json.loads(self.queue.read_bytes())
+        self.assertEqual(queue['base'], json.loads(before))
+        clips['video']['ig'] = '/reel/Queued/'
+        self.assertEqual(queue['clips'], list(clips.values()))
 
 
 class ClipPieceTest(unittest.TestCase):
     def setUp(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        self.clips = manual_clips(root)
+        self.clips = load_clip_tools(root)
 
     def test_full_fills_video_defaults_and_normalizes_image_zoom(self):
         full = self.clips.full
@@ -60,7 +125,7 @@ class ClipPieceTest(unittest.TestCase):
 class ClipRenderTest(unittest.TestCase):
     def test_short_clip_and_failed_poster_keeps_previous_pair(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        clips = manual_clips(root)
+        clips = load_clip_tools(root)
         out = Path(clips.OUT)
         clip = 'short'
         mp4, jpg = out / 'short.mp4', out / 'short.jpg'
@@ -233,7 +298,7 @@ with patch.object(clips, 'render_clip', render), patch('os.replace', before_repl
 class CutRebuildTest(unittest.TestCase):
     def setUp(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        self.clips = clips = manual_clips(root)
+        self.clips = clips = load_clip_tools(root)
         self.out = Path(clips.OUT)
         self.recipe = Path(clips.RECIPES)
         self.drafts = Path(clips.DRAFTS)

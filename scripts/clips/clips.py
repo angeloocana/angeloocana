@@ -641,7 +641,8 @@ def links():
     """Instagram posts and reels get a link to the public post, matched by time: a post's ID encodes when it
     was posted, and the export gives each video's time. index/ig-posts.json is [{kind, code, ts}], collected
     from the profile page (see README). Stories expire, so they get no link."""
-    posts = json.load(open(os.path.join(MEDIA, 'index', 'ig-posts.json')))
+    with open(os.path.join(MEDIA, 'index', 'ig-posts.json'), encoding='utf-8') as f:
+        posts = json.load(f)
     videos = [it for it in items().values() if it['source'].startswith('Instagram') and 'stories' not in it['source']]
     pairs = sorted((abs(p['ts'] - it['ts']), it['id'], i) for it in videos for i, p in enumerate(posts) if abs(p['ts'] - it['ts']) < 3600)
     used, got = set(), {}

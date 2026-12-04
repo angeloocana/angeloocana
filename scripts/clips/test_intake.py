@@ -8,13 +8,13 @@ import unittest
 import uuid
 from pathlib import Path
 
-from test_clips import manual_clips
+from test_clips import load_clip_tools
 
 
 class IntakeTest(unittest.TestCase):
     def test_render_stays_private_until_verified_approval(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        clips = manual_clips(root)
+        clips = load_clip_tools(root)
         name = 'c0c30f79e'
         relative = 'sources/uploads/synthetic-private.mov'
         original = root / relative
