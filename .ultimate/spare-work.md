@@ -60,6 +60,8 @@ file pauses dispatches here.
 
 - [x] 7591ff0 (#52067) Manual media push tests cover invalid arguments, automatic and pending legacy publish refusals, dry-run, edits to either JSON file during upload, and a successful upload without removals. Removing the edit check failed both conflict tests. The empty-root CLI dry-run went through the Python publish lock. No CLI or site behaviour changed.
 
+- [~] #52297 Deploy confirmation reader has no test: `checkDeployment()` in `scripts/publish-review.ts:21-37` decides whether a review publish is confirmed live, which then lets cleanup remove rejected clips' public files. Untested: a non-GitHub `origin` or a bad sha throws before calling `gh` (`:22-23`); `gh` failing or bad JSON gives a clear error (`:27-31`); the newest `Workers Builds…` run wins over an older one (`:33`, sorted by id); `in_progress` gives `pending`, `success` gives `live`, `cancelled`/`skipped` give `superseded`, anything else gives `failed` with the checks URL (`:34-37`); other checks (e.g. `Dependabot` failing, as on `3112710`) are ignored. Refactor only enough to inject the `gh` runner and the origin URL; add `scripts/publish-review.test.ts`. Never call real `gh`. Small; `sol` is fine.
+
 ## Needs Ângelo
 
 - Two short Shopify engineering stories for the site: only Ângelo has the facts.
