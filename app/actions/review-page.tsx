@@ -19,12 +19,18 @@ import { AddVideo } from '../ui/public/add-video.tsx'
 
 const loopback = new Set(['localhost', '127.0.0.1', '[::1]'])
 
+// The whole Host must be a loopback authority: URL.parse reads `example.com@localhost`,
+// `localhost\@example.com` or `localhost:1/evil` as localhost too.
+function loopbackHost(host: string) {
+  let parsed = URL.parse(`http://${host}`)
+  return parsed !== null && parsed.host === host.toLowerCase() && loopback.has(parsed.hostname)
+}
+
 export function reviewDenied(request: Request): Response | undefined {
   let url = new URL(request.url)
   let host = request.headers.get('Host')
   // Check the effective URL (including through HMR) and the HTTP authority, not Origin alone.
-  if (process.env.NODE_ENV !== 'development' || !loopback.has(url.hostname) ||
-      (host !== null && !loopback.has(URL.parse(`http://${host}`)?.hostname ?? ''))) {
+  if (process.env.NODE_ENV !== 'development' || !loopback.has(url.hostname) || (host !== null && !loopbackHost(host))) {
     return new Response('Not Found', { status: 404 })
   }
   if (request.method !== 'GET' && request.method !== 'HEAD' && request.headers.get('Origin') !== url.origin) {
