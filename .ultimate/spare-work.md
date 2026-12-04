@@ -90,7 +90,7 @@ file pauses dispatches here.
 
 - [x] 602a048 (#55641) Home menu browser tests cover no current link at the top, one current link as each section crosses the middle, and Contact at the bottom even when the footer cannot reach the middle. At 390×844, More is marked in Learning and clears in Career. Both language flags carry the Learning section and follow the Career row from Shopify to Kinaxis. Removing the bottom rule failed the Contact case. No production code changed.
 
-- [~] #55872 Row mouse-drag untested: `app/ui/public/rails/rows.ts:488-511` lets a mouse drag a row sideways (touch and trackpads scroll on their own); no `app/home.test.e2e.ts` case drags a row (the only drag test is the pool tiles, `:1311`). Untested: dragging empty card space more than 4 px scrolls the row by the drag distance and adds `is-dragging` during it (`:496-501`); the click that follows a drag is swallowed, so dropping on a clip's Instagram link doesn't open it, while a plain click still does (`:503-510`); a press on a link, button or the letters of text never starts a drag, so text stays selectable (`:491-494`, `onText` `:531-544`); a drag of ≤ 4 px is a click; a right-button press does nothing. Add browser cases. No behaviour change. Small; `sol` is fine.
+- [x] bbb3c6b (#55872) Desktop browser tests cover the row's drag distance and drag class, cancellation of the click after a drag onto an Instagram link, and the next plain click opening that link. Four pixels still count as a click. Right-button moves and presses on links, buttons and selectable text do not drag the row. Removing the click listener failed the cancellation check. No production code changed.
 
 ## Needs Ângelo
 
