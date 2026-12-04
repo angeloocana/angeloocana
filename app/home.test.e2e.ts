@@ -779,14 +779,89 @@ describe('home page in a browser', () => {
     assert.equal(await board.locator('[data-ttt-status]').textContent(), words.yourMove)
   })
 
-  it('moves along a rail with the keyboard, one Tab stop for the clips', async (t) => {
+  it('lines up the partly shown next job only when reached by Tab', async (t) => {
+    let page = await t.serve(await serveDist())
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await open(page, '/')
+    await scrollTo(page, 'career')
+    await page.evaluate(async () => { await document.fonts.ready })
+    let track = page.locator('#career [data-rail-track]')
+    let jobs = track.locator(':scope > .job')
+    let first = jobs.nth(0)
+    let next = jobs.nth(1)
+    let bounds = (card: Locator) => card.evaluate((el) => {
+      let track = el.parentElement!
+      let row = track.getBoundingClientRect()
+      let box = el.getBoundingClientRect()
+      return {
+        shown: (Math.min(row.right, box.right) - Math.max(row.left, box.left)) / box.width,
+        offset: box.left - row.left - parseFloat(getComputedStyle(track).paddingLeft),
+      }
+    })
+    let start = await resting(page, 'career')
+    let firstBounds = await bounds(first)
+    assert.equal(firstBounds.shown, 1, 'the first job is fully shown')
+    assert.ok(firstBounds.offset > 3, 'the first job is not already at the start')
+    await track.locator('.intro a').last().focus()
+    await page.keyboard.press('Tab')
+    assert.ok(await first.locator('a[href]').first().evaluate((el) => el === document.activeElement && el.matches(':focus-visible')))
+    assert.equal(await resting(page, 'career'), start, 'Tab to the fully shown job leaves the row in place')
+
+    await first.evaluate((el) => el.scrollIntoView({ inline: 'start', block: 'nearest', behavior: 'instant' }))
+    let left = await resting(page, 'career')
+    let { shown } = await bounds(next)
+    assert.ok(shown > 0 && shown < 0.98, `the next job is partly shown (${shown})`)
+
+    let nextLink = next.locator('a[href]').first()
+    // The link is already clickable, even though the rest of the card is cut off. Don't open the external site.
+    assert.ok(await nextLink.evaluate((el) => {
+      let box = el.getBoundingClientRect()
+      let row = el.closest('[data-rail-track]')!.getBoundingClientRect()
+      return box.left >= row.left && box.right <= row.right && box.top >= 0 && box.bottom <= innerHeight
+    }), 'the next job link is already in view')
+    await nextLink.evaluate((el) => el.addEventListener('click', (event) => event.preventDefault(), { once: true }))
+    await nextLink.click()
+    assert.ok(await nextLink.evaluate((el) => el === document.activeElement && !el.matches(':focus-visible')))
+    assert.equal(await resting(page, 'career'), left, 'a mouse click leaves the row in place')
+
+    await first.locator('a[href]:visible, button:enabled:visible').last().focus()
+    await page.keyboard.press('Tab')
+    assert.ok(await nextLink.evaluate((el) => el === document.activeElement && el.matches(':focus-visible')))
+    await waitForFirstCard(page, 'career', (await next.getAttribute('id'))!)
+    assert.ok(await resting(page, 'career') > left, 'Tab to the next job moves the row')
+    let { offset } = await bounds(next)
+    assert.ok(Math.abs(offset) <= 3, `the next job is ${offset}px from the row's start after settling`)
+  })
+
+  it('tabs into a partly shown clip without moving the row, then moves along it with the arrow keys', async (t) => {
     let page = await t.serve(await serveDist())
     await page.setViewportSize({ width: 1440, height: 900 })
     await open(page, '/')
     await scrollTo(page, 'outside')
+    await allClips(page)
+    let track = page.locator('#outside [data-rail-track]')
+    await track.locator('.intro a').focus()
+    let link = track.locator('.clip-ig[tabindex="0"]')
+    await link.evaluate((el) => {
+      let track = el.closest<HTMLElement>('[data-rail-track]')!
+      let card = el.closest<HTMLElement>('.clip')!
+      // Hold the row between snap points so the browser can focus the visible link without snapping.
+      track.style.scrollSnapType = 'none'
+      track.scrollTo({ left: card.offsetLeft - track.offsetLeft + card.offsetWidth / 3, behavior: 'instant' })
+    })
+    let left = await resting(page, 'outside')
+    assert.ok(await link.evaluate((el) => {
+      let row = el.closest('[data-rail-track]')!.getBoundingClientRect()
+      let card = el.closest('.clip')!.getBoundingClientRect()
+      let box = el.getBoundingClientRect()
+      return card.left < row.left - card.width * 0.02 && box.left >= row.left && box.right <= row.right
+    }), 'the clip is cut off on the left but its Instagram link is visible')
+    await page.keyboard.press('Tab')
+    assert.ok(await link.evaluate((el) => el === document.activeElement && el.matches(':focus-visible')))
+    assert.equal(await resting(page, 'outside'), left, 'Tab to the clip leaves the row in place')
+    await track.evaluate((el) => { el.style.removeProperty('scroll-snap-type') })
+
     let links = () => page.evaluate(() => [...document.querySelectorAll<HTMLAnchorElement>('#outside .clip-ig')].map((a) => a.tabIndex))
-    await page.waitForFunction(() => document.querySelectorAll('#outside .clip-ig[tabindex="0"]').length === 1)
-    await page.focus('#outside .clip-ig[tabindex="0"]')
     let before = await page.evaluate(() => [...document.querySelectorAll('#outside .clip-ig')].indexOf(document.activeElement!))
     await page.keyboard.press('ArrowRight')
     let after = await page.evaluate(() => [...document.querySelectorAll('#outside .clip-ig')].indexOf(document.activeElement!))
