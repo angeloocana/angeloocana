@@ -6,6 +6,7 @@ import type { Page } from 'playwright'
 
 import { watchCspViolations } from './test-support/csp-violations.ts'
 import { serveDist } from './test-support/serve-dist.ts'
+import { COLORS, LIMITS } from './ui/public/pool-tiles-domain.ts'
 
 // A playable clip for the tests: media is not in git, and the test browser (Playwright's Chromium) plays
 // no H.264, so the browser records a half-second WebM of a canvas once, and every /media/ video request
@@ -185,6 +186,23 @@ async function openTicTacToe(page: Page) {
   return { board, cells, words, marks, state, status }
 }
 let count = (marks: string[], mark: string) => marks.filter((m) => m === mark).length
+
+// The pool tile designer in More projects, brought into view along its row and built (its tiles appear once
+// it comes near). Each tile's colour is read from its name ("Row 1, column 1: White"), in the page's words.
+async function openPool(page: Page, size: { width: number; height: number }) {
+  await page.setViewportSize(size)
+  await open(page, '/')
+  let pool = page.locator('#more-projects [data-pool]')
+  await pool.evaluate((el) => el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' }))
+  await resting(page, 'more-projects')
+  let tiles = pool.locator('[data-pool-grid] > button')
+  await tiles.first().waitFor()
+  let words = JSON.parse((await pool.getAttribute('data-words'))!) as { cell: string; names: string[] }
+  let name = (color: string) => words.names[COLORS.indexOf(color)]
+  let colors = () => tiles.evaluateAll((list) => list.map((tile) => tile.getAttribute('aria-label')!.split(': ').pop()!))
+  let tile = (x: number, y: number) => pool.locator(`[data-pool-grid] > button[data-x="${x}"][data-y="${y}"]`)
+  return { pool, tiles, words, name, colors, tile }
+}
 
 describe('home page in a browser', () => {
   it('boots the static home and its offline fallback under the shipped CSP', async (t) => {
@@ -718,5 +736,94 @@ describe('home page in a browser', () => {
     await page.waitForFunction(() => !document.documentElement.classList.contains('is-paused') &&
       document.querySelector<SVGSVGElement>('svg.sync-art')?.animationsPaused() === false)
     assert.equal(await visible.count(), count)
+  })
+  it('paints the pool tiles: swatches, a tap, a mouse drag, arrow keys, size steppers and Clear', async (t) => {
+    let page = await t.serve(await serveDist())
+    let { pool, tiles, name, colors, tile } = await openPool(page, { width: 1440, height: 900 })
+    let swatches = pool.locator('[data-pool-color]')
+    let pressed = () => swatches.evaluateAll((list) => list.map((b) => b.getAttribute('aria-pressed')))
+    let red = COLORS[6]
+    let yellow = COLORS[4]
+
+    // a swatch is the only one pressed
+    await pool.locator(`[data-pool-color="${red}"]`).click()
+    assert.deepEqual(await pressed(), COLORS.map((c) => String(c === red)))
+
+    // a tap paints one tile, named in the chosen colour
+    await pool.locator(`[data-pool-color="${yellow}"]`).click()
+    assert.deepEqual(await pressed(), COLORS.map((c) => String(c === yellow)))
+    assert.notEqual((await tile(2, 3).getAttribute('aria-label'))!.split(': ').pop(), name(yellow))
+    await tile(2, 3).click()
+    assert.ok((await tile(2, 3).getAttribute('aria-label'))!.endsWith(`: ${name(yellow)}`))
+
+    // one quick mouse move across a row paints every tile it passes over, not only where it lands
+    await pool.locator(`[data-pool-color="${red}"]`).click()
+    let row = 1
+    let before = (await colors()).slice(row * 18, row * 18 + 18)
+    assert.ok(before.slice(1, 17).some((c) => c !== name(red)), 'the row is not red yet')
+    let from = (await tile(1, row).boundingBox())!
+    let to = (await tile(16, row).boundingBox())!
+    await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 1 })
+    await page.mouse.up()
+    let after = (await colors()).slice(row * 18, row * 18 + 18)
+    assert.deepEqual(after.slice(1, 17), Array(16).fill(name(red)))
+    assert.deepEqual([after[0], after[17]], [before[0], before[17]], 'the tiles outside the drag keep their colour')
+
+    // one Tab stop among the tiles, and the arrow keys move it
+    let stop = () => tiles.evaluateAll((list) => {
+      let stops = list.filter((b) => (b as HTMLButtonElement).tabIndex === 0) as HTMLElement[]
+      return stops.map((b) => `${b.dataset.x},${b.dataset.y}${b === document.activeElement ? ' focused' : ''}`)
+    })
+    await tile(2, 3).focus()
+    assert.deepEqual(await stop(), ['2,3 focused'])
+    for (let [key, at] of [['ArrowRight', '3,3'], ['ArrowDown', '3,4'], ['ArrowLeft', '2,4'], ['ArrowUp', '2,3']]) {
+      await page.keyboard.press(key)
+      assert.deepEqual(await stop(), [`${at} focused`], key)
+    }
+
+    // the steppers resize the grid, and say when they reach a limit
+    let rows = pool.locator('[data-pool-out="nRows"]')
+    let cols = pool.locator('[data-pool-out="nCols"]')
+    let moreRows = pool.locator('[data-pool-step="nRows"][data-by="1"]')
+    let fewerCols = pool.locator('[data-pool-step="nCols"][data-by="-1"]')
+    await moreRows.click()
+    assert.equal(await rows.textContent(), '10')
+    assert.equal(await tiles.count(), 10 * 18)
+    for (let n = 10; n < LIMITS.nRows[1]; n++) await moreRows.click()
+    assert.equal(await moreRows.getAttribute('aria-disabled'), 'true')
+    await moreRows.click({ force: true }) // Playwright waits on an aria-disabled button; a visitor can still press it
+    assert.equal(await rows.textContent(), String(LIMITS.nRows[1]))
+    for (let n = 18; n > LIMITS.nCols[0]; n--) await fewerCols.click()
+    assert.equal(await cols.textContent(), String(LIMITS.nCols[0]))
+    assert.equal(await fewerCols.getAttribute('aria-disabled'), 'true')
+    assert.equal(await pool.locator('[data-pool-step="nCols"][data-by="1"]').getAttribute('aria-disabled'), 'false')
+    assert.equal(await tiles.count(), LIMITS.nRows[1] * LIMITS.nCols[0])
+
+    // Clear leaves every tile white
+    await pool.locator('[data-pool-clear]').click()
+    assert.deepEqual(await colors(), Array(LIMITS.nRows[1] * LIMITS.nCols[0]).fill(name('#ffffff')))
+  })
+
+  it('paints the pool bigger on a phone: the board opens in a dialog, and Done or Escape puts it back', async (t) => {
+    let page = await t.serve(await serveDist())
+    let { pool } = await openPool(page, { width: 390, height: 844 })
+    let big = pool.locator('[data-pool-big]')
+    let where = () => page.evaluate(() => ({
+      open: document.querySelector<HTMLDialogElement>('[data-pool-dialog]')!.open,
+      inDialog: !!document.querySelector('[data-pool-dialog] [data-pool]'),
+      inCard: !!document.querySelector('.pool-card > [data-pool]'),
+      focus: document.activeElement?.matches('[data-pool-big]') ?? false,
+    }))
+    for (let close of ['Done', 'Escape']) {
+      await big.click()
+      assert.deepEqual(await where(), { open: true, inDialog: true, inCard: false, focus: false }, close)
+      if (close === 'Done') await page.locator('[data-pool-dialog] [data-pool-done]').click()
+      else await page.keyboard.press('Escape')
+      // the dialog's close event, which puts the board back, comes a moment after it closes
+      await page.waitForFunction(() => !!document.querySelector('.pool-card > [data-pool]'))
+      assert.deepEqual(await where(), { open: false, inDialog: false, inCard: true, focus: true }, close)
+    }
   })
 })
