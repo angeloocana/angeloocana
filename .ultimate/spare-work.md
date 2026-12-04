@@ -54,7 +54,7 @@ file pauses dispatches here.
 
 - [x] 415ca5d (#50848) Built sitemap and redirect tests: canonical URLs match the home pages and posts; 301 targets and anchors exist; rules leave built pages unshadowed. All 18 archived French post URLs resolve. Two older French URLs have missing targets and are named skips. A missing `/concepts/*` target failed the redirect test.
 
-- [ ] Two renamed posts break their old links (found by #50848, named skips in `scripts/build.test.e2e.ts`): `blog/js/spred_operator` was renamed to `spred-operator` (`14b0595`) and `blog/linux/arch/install_arch_linux_README` to `install-arch-linux-wifi-xfce4` (`76ea6d5`). So `/fr/blog/…/<old>/` (via the splat) and likely `/en/` and `/pt/blog/…/<old>/` 404. Add exact 301 rules from each old slug, in en, pt and fr, to the renamed post, ahead of the `/fr/blog/*` splat; turn the two skips into passing tests. Small; `sol` is fine.
+- [x] 944b70f (#51302) Two renamed posts had broken old links (#50848). The build now emits exact 301s for `blog/js/spred_operator` and `blog/linux/arch/install_arch_linux_README` in EN, PT and FR, with and without a trailing slash. Both former skips now test these redirects.
 
 ## Needs Ângelo
 
