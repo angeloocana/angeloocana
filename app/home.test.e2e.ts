@@ -1,5 +1,5 @@
 // The home page in a real browser, against the built site in dist/ (run `npm run test:browser`, which builds
-// first). Media is not in git, so /media answers 404 here; the clip playback test makes its own video.
+// first). Media is not in git, so /media answers 404 here; tests that need playback make their own video.
 import * as assert from 'remix/assert'
 import { describe, it } from 'remix/test'
 import type { Page } from 'playwright'
@@ -31,6 +31,15 @@ async function recordClip(page: Page): Promise<Buffer> {
   })
   return Buffer.from(bytes)
 }
+
+async function serveClipVideo(page: Page) {
+  let clip = await recordClip(page)
+  await page.route('**/media/**/*.mp4*', (route) => route.fulfill({ body: clip, contentType: 'video/webm' }))
+}
+
+let waitForPlayingClip = (page: Page, selector: string) => page.waitForFunction((selector) => {
+  return [...document.querySelectorAll<HTMLVideoElement>(selector)].some((video) => !video.paused && video.currentTime > 0)
+}, selector, { timeout: 8000 })
 
 // A returning visitor, without the title card. For rail tests, use the site's no-WebGL fallback
 // instead of rendering ice in software. The CSP and reduced-motion tests use the unmodified canvas.
@@ -400,24 +409,15 @@ describe('home page in a browser', () => {
 
   it('plays a clip near the screen, takes its player away once it is far, and gives it back', async (t) => {
     let page = await t.serve(await serveDist())
-    let clip = await recordClip(page)
-    await page.route('**/media/**', (route) => {
-      let url = route.request().url()
-      if (/\.mp4(\?|$)/.test(url)) return route.fulfill({ body: clip, contentType: 'video/webm' })
-      return route.fulfill({ status: 404, body: '' })
-    })
+    await serveClipVideo(page)
     await page.setViewportSize({ width: 1440, height: 900 })
     await open(page, '/')
     await scrollTo(page, 'outside')
     // the first clips get players and play (muted, looping)
     let firstClip = page.locator('#outside [data-clip]').first()
     let id = await firstClip.getAttribute('data-clip')
-    let player = page.locator(`#outside [data-clip="${id}"] video.clip-video`)
-    await player.waitFor({ state: 'attached', timeout: 5000 })
-    await page.waitForFunction((id) => {
-      let v = document.querySelector<HTMLVideoElement>(`#outside [data-clip="${id}"] video.clip-video`)
-      return !!v && !v.paused && v.currentTime > 0
-    }, id, { timeout: 8000 })
+    let player = `#outside [data-clip="${id}"] video.clip-video`
+    await waitForPlayingClip(page, player)
     // far along the row: its player goes, and only a handful exist at once
     let track = page.locator('#outside [data-rail-track]')
     await track.evaluate((el) => { el.scrollLeft = el.scrollWidth })
@@ -426,10 +426,7 @@ describe('home page in a browser', () => {
     assert.ok(players > 0 && players <= 12, `${players} players at once`)
     // back again: a new player, playing
     await track.evaluate((el) => { el.scrollLeft = 0 })
-    await page.waitForFunction((id) => {
-      let v = document.querySelector<HTMLVideoElement>(`#outside [data-clip="${id}"] video.clip-video`)
-      return !!v && !v.paused && v.currentTime > 0
-    }, id, { timeout: 8000 })
+    await waitForPlayingClip(page, player)
   })
 
   it('replays a Jump Over Jump move when the board comes into view', async (t) => {
@@ -518,6 +515,46 @@ describe('home page in a browser', () => {
     assert.deepEqual(errors, [])
   })
 
+  it('updates every visible pause button when one is pressed', async (t) => {
+    let page = await t.serve(await serveDist())
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await open(page, '/')
+    let buttons = page.locator('[data-pause]:visible')
+    let mismatches = (paused: boolean) => buttons.evaluateAll((buttons: HTMLButtonElement[], paused) =>
+      buttons.filter((button) => button.hasAttribute('data-paused') !== paused ||
+        button.getAttribute('aria-label') !== (paused ? button.dataset.play : button.dataset.pauseLabel))
+        .map((button) => button.className), paused)
+    let count = await buttons.count()
+    assert.ok(count > 1, 'more than one pause button is visible')
+    assert.deepEqual(await mismatches(false), [])
+
+    await page.locator('.menu-pause').click()
+    assert.equal(await page.locator('html.is-paused').count(), 1)
+    assert.equal(await buttons.count(), count)
+    assert.deepEqual(await mismatches(true), [])
+  })
+
+  it('keeps motion paused after a reload and plays a nearby clip when resumed', async (t) => {
+    let page = await t.serve(await serveDist())
+    await serveClipVideo(page)
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await open(page, '/')
+    await scrollTo(page, 'outside')
+    let clip = '#outside video.clip-video'
+    await waitForPlayingClip(page, clip)
+
+    let pause = page.locator('.menu-pause')
+    await pause.click()
+    await page.reload()
+    await page.waitForSelector('html.js-rails')
+    assert.equal(await page.locator('html.is-paused').count(), 1, 'motion is still paused after reload')
+
+    await scrollTo(page, 'outside')
+    await pause.click()
+    assert.equal(await page.locator('html.is-paused').count(), 0)
+    await waitForPlayingClip(page, clip)
+  })
+
   // a post runs no Remix client, only its pointer ring: the home page's post links load it in full, so the
   // ring starts there (with a client navigation the home page's runtime stayed and the ring never came)
   it('opens a post from the home page as its own page, where the pointer ring follows, and comes back', async (t) => {
@@ -585,5 +622,23 @@ describe('home page in a browser', () => {
       pauses: [...document.querySelectorAll<HTMLButtonElement>('[data-pause]')].filter((b) => !b.hidden).length,
     }))
     assert.deepEqual(still, { paused: true, ice: 'off', looping: 0, playing: 0, pauses: 0 })
+  })
+
+  it('shows pause buttons and resumes motion when reduced motion is turned off', async (t) => {
+    let page = await t.serve(await serveDist())
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await open(page, '/')
+    let buttons = page.locator('[data-pause]')
+    let visible = page.locator('[data-pause]:visible')
+    let count = await buttons.count()
+    assert.ok(count > 1)
+    assert.equal(await visible.count(), 0)
+    assert.equal(await page.locator('svg.sync-art').evaluate((svg: SVGSVGElement) => svg.animationsPaused()), true)
+
+    await page.emulateMedia({ reducedMotion: 'no-preference' })
+    await page.waitForFunction(() => !document.documentElement.classList.contains('is-paused') &&
+      document.querySelector<SVGSVGElement>('svg.sync-art')?.animationsPaused() === false)
+    assert.equal(await visible.count(), count)
   })
 })
