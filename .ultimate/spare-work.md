@@ -50,7 +50,7 @@ file pauses dispatches here.
 
 - [x] eea23fa (#50402) Stylesheet bundles: tests cover bundle names, stable URLs and CSS edits, career timeline rules, and font placement. The router serves the current URL and rejects stale hashes and unknown bundles. A fixed hash failed the CSS edit test. No behaviour change.
 
-- [~] #50634 Content tables have no shape test: `app/content/career.ts`, `projects.ts` and `learning.ts` each hold an EN entry plus an optional `pt` block (`career.ts:376-386` `careerFor`), and `app/copy.ts:270-272` types PT as `Copy` but empty strings and unbalanced highlight lists pass the type. Untested: every job has an id that is unique, a 4-digit `start`, an `end` that is 4 digits or 'Now', and newest-first order; every `url` is `https://`; when a `pt.highlights` list exists it has the same length and the same `url`s as the EN one (projects.ts:24-33 and :77-86 pair them by hand); no copy string in `COPY.en` or `COPY.pt` is empty. Add `app/content/content.test.ts`. If it finds a real mismatch, report it (needs Ângelo for any wording) and fix only links or structure. Small; `sol` is fine.
+- [x] 545be87 (#50634) Content tables: six tests cover career IDs, years and order, HTTPS links, Portuguese item link alignment, and nonblank copy. Swapping two Portuguese project links failed the alignment test. No content changes.
 
 ## Needs Ângelo
 
