@@ -96,6 +96,8 @@ file pauses dispatches here.
 
 - [x] 929486c (#56436) Review board browser tests cover source and cut filters, Hide rejected, pressed state, reload and stale storage, and counts after a confirmed rejection. Failed saves stay visible for retry. Removing the retry exception hid a rejected clip after a failed restore and failed the test. No production code changed.
 
+- [~] #56686 Cut editor's piece rules untested: the moment-tile rules live inside the component closure in `app/ui/public/cut-editor.tsx` and have no test (`cut-editor-writes.test.ts` covers only saving). Untested: `addRange` (`:148-165`) merges a moment into every piece of the same video it touches within 0.05 s, otherwise inserts it after the last earlier piece of that video (or before the first later one), with framing copied from the nearest framed piece (`framingFor`, `:141-146`); `removeRange` (`:168-179`) cuts a moment out of pieces and drops leftovers shorter than 0.4 s, keeping focus on the same piece; `uses` (`:128-138`) ignores overlaps under `MIN_OVERLAP`; `edit` (`:305-324`) clamps start to `[0, dur-0.3]`, secs to `[0.3, dur-start]`, zoom to `[1, 3]`, and image secs to `[0.3, 10]`. Move these pure rules into a small module (e.g. `cut-editor-pieces.ts`) the component calls, unchanged in behaviour, and unit-test them. Small; `sol` is fine.
+
 ## Needs Ângelo
 
 - Two short Shopify engineering stories for the site: only Ângelo has the facts.
