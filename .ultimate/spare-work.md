@@ -84,6 +84,8 @@ file pauses dispatches here.
 
 - [x] 7ef20b8 (#54912) Posts rail browser tests check the counter and rendered progress bar at the start, middle and end in English and Portuguese. Both forms of the screen-reader position use `main[data-at]` after 250 ms without a scroll event. Focus outside the row leaves the announcement unchanged, and a `MutationObserver` confirms that settling twice at the same position does not rewrite it. Removing the focus guard failed the outside-focus assertion. No production code changed.
 
+- [~] #55159 Clip row dealing untested in the page: `takeTurns` is unit-tested, but `shuffle()` and `appendClips()` in `app/ui/public/rails/clips.ts:31-84` aren't. Untested: starred clips (`data-star` ≠ 0, ★★★ opens the row per AGENTS.md) stay first and in their order after the rest load and are dealt (`:73-84`); no two neighbouring unstarred clips share a category when the data allows; every clip appears once (no duplicate ids, the in-page ones are not added again, `:42-44`); a clip without a caption has no `.clip-label` and one without an Instagram link has no `.clip-ig` (`:53-61`); Portuguese pages fill `pt` captions and names (`:38`). Add browser cases on `/` and `/pt/` against the built site (the row's JSON is in `dist/`), or DOM unit tests if simpler. No behaviour change. Small; `sol` is fine.
+
 ## Needs Ângelo
 
 - Two short Shopify engineering stories for the site: only Ângelo has the facts.
