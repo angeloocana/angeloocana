@@ -45,11 +45,13 @@ let waitForPlayingClip = (page: Page, selector: string) => page.waitForFunction(
   return [...document.querySelectorAll<HTMLVideoElement>(selector)].some((video) => !video.paused && video.currentTime > 0)
 }, selector, { timeout: 8000 })
 
-// A returning visitor, without the title card. For rail tests, use the site's no-WebGL fallback
-// instead of rendering ice in software. The CSP and reduced-motion tests use the unmodified canvas.
-let open = async (page: Page, path: string, { webgl = false } = {}) => {
-  await page.addInitScript((webgl) => {
-    try { localStorage.setItem('ao-intro', '1') } catch {}
+// A returning visitor by default, without the title card. Use the site's no-WebGL fallback
+// instead of rendering ice in software unless the test needs the unmodified canvas.
+let open = async (page: Page, path: string, { webgl = false, firstVisit = false } = {}) => {
+  await page.addInitScript(({ webgl, firstVisit }) => {
+    if (!firstVisit) {
+      try { localStorage.setItem('ao-intro', '1') } catch {}
+    }
     if (!webgl) {
       let getContext = HTMLCanvasElement.prototype.getContext
       HTMLCanvasElement.prototype.getContext = new Proxy(getContext, {
@@ -59,9 +61,9 @@ let open = async (page: Page, path: string, { webgl = false } = {}) => {
         },
       })
     }
-  }, webgl)
+  }, { webgl, firstVisit })
   let response = await page.goto(path, { waitUntil: 'load' })
-  await page.waitForFunction(() => document.documentElement.classList.contains('js-rails'))
+  await page.waitForSelector('html.js-rails', { state: 'attached' })
   return response
 }
 let scrollTo = (page: Page, id: string) => page.evaluate((id) => document.getElementById(id)!.scrollIntoView({ behavior: 'instant' }), id)
@@ -189,6 +191,29 @@ let scrollRail = (track: Locator, fraction: number) => track.evaluate((el, fract
   el.addEventListener('scroll', () => done(), { once: true })
   el.scrollTo({ left: (el.scrollWidth - el.clientWidth) * fraction, behavior: 'instant' })
 }), fraction)
+
+// Pause before navigation so loading the page and its scripts doesn't spend any of the flight delay.
+async function openHero(page: Page, { firstVisit = false } = {}) {
+  let time = Date.now()
+  await page.clock.install({ time })
+  await page.clock.pauseAt(time + 60_000)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await open(page, '/', { firstVisit })
+  await page.evaluate(async () => { await document.fonts.ready })
+  let route = page.locator('[data-flight]')
+  let state = () => route.getAttribute('data-flight')
+  let at = async (ms: number) => page.clock.runFor(ms - await page.evaluate(() => performance.now()))
+  return { route, state, at }
+}
+
+// Wait for the browser to deliver intersections after scrolling, accounting for the fixed menu.
+let flightIntersection = (route: Locator) => route.evaluate((el) => new Promise<number>((done) => {
+  let observer = new IntersectionObserver(([entry]) => {
+    observer.disconnect()
+    done(entry.intersectionRatio)
+  }, { rootMargin: '-64px 0px 0px' })
+  observer.observe(el)
+}))
 
 // The Tic Tac Toe board, on Playwright's clock: time flows until half the board is on screen and the AI has
 // opened its first game (two seconds later), then stops, so each move after that lands only when the test
@@ -836,6 +861,140 @@ describe('home page in a browser', () => {
     assert.equal(await page.locator('html.is-paused').count(), 0)
     await waitForPlayingClip(page, clip)
   })
+
+  it('starts the hero flight at 2.5 seconds and replays it on click', async (t) => {
+    let page = await t.serve(await serveDist())
+    let { route, state, at } = await openHero(page)
+    assert.equal(await state(), 'wait')
+    assert.ok(await flightIntersection(route) > 0.9)
+    assert.equal(await page.evaluate(() => document.visibilityState), 'visible')
+    // Move onto the route before it flies so pointerenter can't trigger the replay instead of the click.
+    await route.hover()
+    await at(2499)
+    assert.equal(await state(), 'wait', 'not before 2.5 seconds')
+    await at(2500)
+    assert.equal(await state(), 'fly')
+
+    let plane = route.locator('.hi-plane')
+    let firstFlight = await plane.evaluateHandle((el) => el.getAnimations()[0])
+    await firstFlight.evaluate((animation) => animation.finish())
+    await plane.dispatchEvent('animationend', { animationName: 'hi-fly' })
+    await route.click()
+    assert.ok(await plane.evaluate((el, first) => el.getAnimations().some((flight) => flight !== first), firstFlight), 'click starts another flight')
+    await firstFlight.dispose()
+  })
+
+  it('holds the hero flight while the route is out of view or the tab is hidden', async (t) => {
+    let page = await t.serve(await serveDist())
+    let { route, state, at } = await openHero(page)
+    await scrollTo(page, 'outside')
+    assert.equal(await flightIntersection(route), 0)
+    await at(2500)
+    assert.equal(await state(), 'wait', 'out of view at take-off time')
+
+    await route.evaluate((el) => {
+      let box = el.getBoundingClientRect()
+      window.scrollTo({ top: scrollY + box.top - 64 + box.height * 0.15, behavior: 'instant' })
+    })
+    let visible = await flightIntersection(route)
+    assert.ok(visible > 0.8 && visible < 0.9, `partly visible: ${visible}`)
+    assert.equal(await state(), 'wait', 'partly behind the menu')
+
+    // Keep scrolling deterministic without relying on Chromium to background a second tab.
+    await page.evaluate(() => {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' })
+      document.dispatchEvent(new Event('visibilitychange'))
+      window.scrollTo({ top: 0, behavior: 'instant' })
+    })
+    assert.ok(await flightIntersection(route) > 0.9)
+    await page.clock.runFor(500)
+    assert.equal(await state(), 'wait', 'in view but the tab is hidden')
+
+    await scrollTo(page, 'outside')
+    assert.equal(await flightIntersection(route), 0)
+    await page.evaluate(() => {
+      Reflect.deleteProperty(document, 'visibilityState')
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+    await page.clock.runFor(500)
+    assert.equal(await state(), 'wait', 'tab visible but route still off screen')
+    await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }))
+    await route.and(page.locator('[data-flight="fly"]')).waitFor()
+  })
+
+  it('keeps the hero plane landed while paused and flies once motion resumes', async (t) => {
+    let page = await t.serve(await serveDist())
+    let { route, state, at } = await openHero(page)
+    assert.ok(await flightIntersection(route) > 0.9)
+    let pause = page.getByRole('button', { name: 'Pause motion' }).first()
+    await pause.click()
+    assert.equal(await state(), 'landed')
+    await at(2500)
+    assert.equal(await state(), 'landed', 'does not take off while paused')
+    await route.click()
+    assert.equal(await state(), 'landed', 'click cannot take off while paused')
+    await page.getByRole('button', { name: 'Play motion' }).first().click()
+    assert.equal(await state(), 'fly')
+  })
+
+  it('keeps the hero plane and devices still under reduced motion, then restores flight and pointer tilt', async (t) => {
+    let page = await t.serve(await serveDist())
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    let { route, state, at } = await openHero(page)
+    assert.equal(await state(), 'landed')
+    assert.ok(await flightIntersection(route) > 0.9)
+    await at(2500)
+    assert.equal(await state(), 'landed', 'does not take off under reduced motion')
+    await route.click()
+    assert.equal(await state(), 'landed', 'click cannot take off under reduced motion')
+
+    let visual = page.locator('#track2fit .intro-visual')
+    let move = async (x: number, y: number) => {
+      await visual.evaluate((el) => el.scrollIntoView({ block: 'center', behavior: 'instant' }))
+      let box = (await visual.boundingBox())!
+      await page.mouse.move(box.x + box.width * x, box.y + box.height * y)
+    }
+    let tilt = () => visual.evaluate((el) => {
+      let style = getComputedStyle(el)
+      return ['--mx', '--my'].map((name) => Number(style.getPropertyValue(name)))
+    })
+    await move(0.25, 0.75)
+    assert.deepEqual(await tilt(), [0, 0], 'mouse movement has no effect under reduced motion')
+
+    await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }))
+    await page.emulateMedia({ reducedMotion: 'no-preference' })
+    await route.and(page.locator('[data-flight="fly"]')).waitFor()
+    await move(0.25, 0.75)
+    let [left, bottom] = await tilt()
+    assert.ok(left >= -1 && left < 0 && bottom > 0 && bottom <= 1, `bottom left tilt: ${left}, ${bottom}`)
+    await move(0.75, 0.25)
+    let [right, top] = await tilt()
+    assert.ok(right > 0 && right <= 1 && top >= -1 && top < 0, `top right tilt: ${right}, ${top}`)
+    await page.mouse.move(1, 1)
+    assert.deepEqual(await tilt(), [0, 0], 'leaving the cluster resets the tilt')
+  })
+
+  for (let [input, skip] of [
+    ['wheel', (page: Page) => page.mouse.wheel(0, 1)],
+    ['key', (page: Page) => page.keyboard.press('a')],
+    ['pointer press', (page: Page) => page.mouse.click(10, 80)],
+  ] as const) {
+    it(`skips the first-visit title on ${input} and starts the hero flight at 1.2 seconds`, async (t) => {
+      let page = await t.serve(await serveDist())
+      let { route, state, at } = await openHero(page, { firstVisit: true })
+      assert.equal(await page.locator('html.cin-seen, html.cin-skip').count(), 0)
+      assert.ok(await flightIntersection(route) > 0.9)
+      assert.equal(await state(), 'wait')
+      await at(200)
+      await skip(page)
+      await page.waitForSelector('html.cin-skip')
+      assert.equal(await page.locator('.cin-intro').evaluate((el) => getComputedStyle(el).display), 'none')
+      await at(1199)
+      assert.equal(await state(), 'wait', 'not before 1.2 seconds')
+      await at(1200)
+      assert.equal(await state(), 'fly')
+    })
+  }
 
   // The hero's phone cycles its screens on Playwright's clock (rails/media.ts): one step per 2.6 s tick, the
   // screen after the shown one already loading, and none while paused, off screen or under reduced motion.
