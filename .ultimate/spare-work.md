@@ -102,6 +102,8 @@ file pauses dispatches here.
 
 - [x] c215ce5 (#57144) Media worker 416s: R2 throws a plain `Error` for an unsatisfiable range, `get: The requested range is not satisfiable (10039)` (wrangler 4.151.1, local R2). Malformed, multi and reversed ranges are ignored and the whole object comes back. `worker.ts` now answers 416 only for a `Range` plus code 10039, with `Content-Range: bytes */<size>` from a `head()` made only on that path. Any other R2 error gets a logged 503 with the security headers and nothing cacheable. Restoring the catch-all 416 failed both new tests. Residual (review P2): a malformed conditional header (`If-None-Match: abc`) and a key over 1,024 bytes also get a 503 instead of 400/404.
 
+- [~] #57556 Media worker answers conditional requests wrongly (live, 4 Dec, `/media/clips/h-ice.mp4?v=169c416526`): `If-Match: "x"` → **304** (should be 412 Precondition Failed), `If-Unmodified-Since: 1` → 304 (an invalid date must be ignored → 200), `If-None-Match: no-quotes` → **503** (R2 throws on the malformed etag; the #57144 review's open P2). Cause: `worker.ts:48` passes `onlyIf: request.headers` and treats every body-less result as 304 (`:69`), and every non-range throw as 503 (`:57-60`). RFC 9110 §13.2.2: If-Match/If-Unmodified-Since failing → 412; If-None-Match/If-Modified-Since matching on GET/HEAD → 304; malformed or invalid validators are ignored. Fix: build `onlyIf` from validated headers only (drop malformed etags and unparsable dates), and pick 412 vs 304 by which precondition failed. Tests for each case, plus If-None-Match `*` and a weak etag. Verify the four curls on production after landing. Small; private bucket → `lead`.
+
 ## Needs Ângelo
 
 - Two short Shopify engineering stories for the site: only Ângelo has the facts.
