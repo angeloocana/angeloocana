@@ -80,6 +80,8 @@ file pauses dispatches here.
 
 - [x] ca74f31 (#54366) Cycling screens and hero video browser tests on Playwright's clock: the hero phone's stack steps one screen per 2.6 s tick through a full round and wraps to the first, with the screen after the shown one already given its `src` at every step (and after load); the pause button, scrolling the stack off screen and reduced motion each hold it, and playing again or scrolling back steps it. With one image held so the page stays loading, the hero's idle video makes no `.mp4` request while scripts run and the browser goes idle, and asks for its source only after `load`. Dropping `motion.paused` from the interval failed the cycling test ("still while paused"); starting the idle video without waiting for `load` failed the hero test. No production code changed.
 
+- [~] #54624 Python clip tests never run: `scripts/clips/test_clips.py`, `test_intake.py` and `test_publish_lock.py` (9 tests, pass in ~6 s from `scripts/clips/`) are not run by `npm test` (`package.json:9`) or any workflow (`.github/workflows/` has only `formal.yml` and `public-repo-check.yml`), yet `formal/recut-transaction/README.md:93-155` names them as the model's replays. Also untested: `joined()` in `scripts/clips/clips.py:211-220` (back-to-back pieces of one video with the same framing merge into one, within 0.05 s; images, other videos or other framing never merge) and `full()` defaults (`:201-208`). Wire the Python suite into `npm test` (same Node runner or a chained `python3 -m unittest discover`), add `joined`/`full` cases, update the README pointer. No behaviour change. Small; `sol` is fine.
+
 ## Needs Ângelo
 
 - Two short Shopify engineering stories for the site: only Ângelo has the facts.
