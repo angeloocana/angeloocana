@@ -3,12 +3,17 @@ import { homedir } from 'node:os'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import test from 'node:test'
+import fixture from '../fixture.json' with { type: 'json' }
 import { BUILD, PROJECT_TESTS } from './common.ts'
 import * as joj from './joj.ts'
 import * as redirects from './redirects.ts'
 
 const evalDir = process.env.ULTIMATE_EVAL_DIR ?? resolve(homedir(), 'dev/ultimate-eval')
 const { runScore } = await import(pathToFileURL(resolve(evalDir, 'src/run.ts')).href)
+
+test('the registered critical failures match the probe names', () => {
+  assert.deepEqual(new Set(fixture.prune.criticalFailures), new Set([...redirects.CRITICAL, ...joj.CRITICAL]))
+})
 
 for (const [name, probe, baselineFailures, rawBaseline] of [
   ['redirects', redirects, ['all alias forms before first splat', 'primary redirect'], 6],

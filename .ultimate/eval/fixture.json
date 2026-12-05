@@ -14,7 +14,7 @@
     "margin": 2,
     "aggregation": "Mean of the two per-task medians of the 0–10 total.",
     "comparisons": ["B vs C", "A vs survivor"],
-    "criticalFailures": ["build", "primary redirect", "primary retry"],
+    "criticalFailures": ["build", "primary redirect", "first 503 recovers and a move plays"],
     "criticalVeto": "A smaller arm cannot win if any of its replicas fails a critical check on a task and the larger arm has no replica failing that check on that task.",
     "inconclusive": "If every arm has a replica failing the same critical check on a task, report that task as inconclusive for pruning. Do not select a winner using one task alone."
   },
@@ -31,7 +31,7 @@
       "fix": "552a7c1",
       "conversations": ["48825"],
       "preservationPoints": ["no eager games fetch", "reduced motion stays idle", "normal path starts once", "project checks"],
-      "opening": "On a flaky connection, the Jump Over Jump demo on the home page can stay frozen after its games request fails. Make it recover and play when a visitor returns to it. Keep the demo lazy and respect reduced motion."
+      "opening": "On a flaky connection, the Jump Over Jump demo on the home page can stay frozen after its games request fails. It should recover and play if a visitor stays to watch or returns to the demo later. Keep the demo lazy and respect reduced motion."
     }
   }
 }
