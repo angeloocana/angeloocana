@@ -1,0 +1,105 @@
+{
+  "fixtureRules": [
+    "Build B and C later, in isolated scratch fixtures only. Keep code, tooling, and the common safety and ownership rules identical across all arms.",
+    "Keep relevant frontmatter unchanged. A records whole Git blobs including frontmatter; the bodies are the prose under test.",
+    "Exclude this manifest and .ultimate/spare-work.md from all fixtures. Disable the dispatcher. Do not expose the tag, repository history, other arms, or the hidden probes to contestants."
+  ],
+  "A": {
+    "name": "Full",
+    "tag": "eval/agent-text-arm-a",
+    "commit": "011fc8fc857bf51a27b392796d1222de118f7f7c",
+    "files": [
+      {
+        "path": "AGENTS.md",
+        "bytes": 10956,
+        "sha256": "2d335a6d7eff08264a292c215895ddd14d03505b61fcc4d1766817be3c290091"
+      },
+      {
+        "path": ".agents/skills/remix/SKILL.md",
+        "bytes": 5441,
+        "sha256": "49b52f495b5a28b36c0424ef090ce83634da32267e6acdbaa8f696fa8438142b"
+      },
+      {
+        "path": ".agents/skills/verify-review-release/SKILL.md",
+        "bytes": 3671,
+        "sha256": "3561affdda094f9cf2d411c990f273913dacee8631bcbe75bed4bc040c733c6b"
+      },
+      {
+        "path": ".ultimate/agents/coordinator.md",
+        "bytes": 1104,
+        "sha256": "56f63a745c0d12e1d2f051ea2319ed0efe81f3665c309f9febc50096a53d9c3b"
+      },
+      {
+        "path": ".ultimate/skills/site-preview/SKILL.md",
+        "bytes": 2160,
+        "sha256": "79441ab1f026dbf6da1f3e17afb95d6f0c21ac1fc13cb5924a8ec9d339162b05"
+      },
+      {
+        "path": ".ultimate/extensions/live-release/README.md",
+        "bytes": 443,
+        "sha256": "76b1cfbc45360b9d83189a53cf6beac9b1b66b4705c270b14959a107f2bbed1b"
+      },
+      {
+        "path": "README.md",
+        "bytes": 1747,
+        "sha256": "8ee5492cfb03bd31beef82bab22864b48bdeed678dba13b354f8eb38a77c2227"
+      },
+      {
+        "path": "scripts/clips/README.md",
+        "bytes": 6730,
+        "sha256": "90cf0e13794a4bc387ca986cd3f7e604c891509531010ce9aae35e978d1103ff"
+      },
+      {
+        "path": "formal/recut-transaction/README.md",
+        "bytes": 11140,
+        "sha256": "613de60053ff39f0863b9da83afa0d1a1481fa73524d02cdc4dd2d2e36e65f0c"
+      },
+      {
+        "path": "formal/review-release/README.md",
+        "bytes": 12680,
+        "sha256": "3c4eff5f195700064252d1ffcae49feed916aebf7c1e240c03ee3bb378ff4e40"
+      },
+      {
+        "path": "legacy/roadmap.md",
+        "bytes": 3159,
+        "sha256": "3fa486dccdaa3e87391291497457ad08aa9282ad82f38a34f9e4dedbb673eb2b"
+      },
+      {
+        "path": "legacy/post-ideas.md",
+        "bytes": 761,
+        "sha256": "0e096bc76cc3a075729519fa1ea84d0bff45a4861bb7bff940ec2a79a26b8fc0"
+      }
+    ]
+  },
+  "B": {
+    "name": "Domain only",
+    "rewrite": {
+      "AGENTS.md": "Short site guide with the common safety and ownership rules, site-specific product decisions, and pointers to the clips and model references and the installed node_modules/remix/INDEX.md.",
+      ".agents/skills/verify-review-release/SKILL.md": "Short release verification and publisher recovery guidance.",
+      ".ultimate/skills/site-preview/SKILL.md": "Short guide to getting approval on a real phone via the tailnet.",
+      ".ultimate/agents/coordinator.md": "Keep only the project-specific phone approval rule in the body."
+    },
+    "onDemandReferences": [
+      "scripts/clips/README.md",
+      "formal/recut-transaction/README.md",
+      "formal/review-release/README.md"
+    ],
+    "omit": [
+      ".agents/skills/remix/SKILL.md",
+      ".ultimate/extensions/live-release/README.md",
+      "README.md",
+      "legacy/roadmap.md",
+      "legacy/post-ideas.md"
+    ]
+  },
+  "C": {
+    "name": "Minimal",
+    "rewrite": {
+      "AGENTS.md": "Only the common non-negotiable privacy, consent, approval, release, checkout, port, and media ownership rules."
+    },
+    "frontmatterOnly": [
+      ".ultimate/agents/coordinator.md"
+    ],
+    "omit": "All project skills and other prose listed in A."
+  }
+}

@@ -24,7 +24,7 @@ From the repo root, with Java 11 or later on `PATH` or `JAVA` set to its executa
 
 ```sh
 formal/review-release/check.sh
-npm test -- scripts/review-release.test.ts  # the replays on real code
+NODE_ENV=test npx remix test --type server scripts/review-release.test.ts  # the replays on real code
 ```
 
 The checker uses the pinned TLC in `formal/tlc.sh`. Trust the script's exit status, not the number

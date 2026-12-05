@@ -1,7 +1,7 @@
 #!/bin/bash
 # Phone preview of a worktree's built site over the tailnet. See SKILL.md.
 #   preview.sh start <worktree> [port]   build dist/, serve it under launchd, expose it with tailscale serve
-#   preview.sh check <port>              / and /pt/ answer 200 (with the CSP) from the tailnet hostname
+#   preview.sh check <port>              check for 200 on / and /pt/ over the tailnet and a CSP header on /
 #   preview.sh stop <port>               remove the agent and the mapping, confirm the link is gone
 #   preview.sh list                      previews that are running now
 #   preview.sh serve <port>              what the launchd agent runs (wrangler dev plus a health watchdog)

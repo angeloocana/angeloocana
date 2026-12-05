@@ -15,7 +15,7 @@ page, `/media` from the real R2 bucket) under a temporary user launchd agent, an
 S=.ultimate/skills/site-preview/preview.sh
 $S start "$PWD"          # build, serve, expose; picks a free port in 8460-8499, prints the HTTPS link
 $S start "$PWD" 8461     # or name the port (never 44144, never one another preview holds)
-$S check 8461            # / and /pt/ answer 200 with the CSP from the tailnet hostname; nonzero otherwise
+$S check 8461            # check for 200 on / and /pt/ over the tailnet and a CSP header on /
 $S stop 8461             # remove the agent and the mapping, confirm the link no longer answers
 $S list                  # previews running now
 ```

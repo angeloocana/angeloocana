@@ -16,6 +16,7 @@ file pauses dispatches here.
 
 ## Backlog
 
+- [x] #59355 Agent-text audit step 2b: froze arm A at `eval/agent-text-arm-a`, recorded the eval arms and pruned the project guides.
 - [x] #58972 Agent-text audit step 2a: `npm run deploy` refuses anything but a clean master at freshly fetched origin/master; a synthetic render proves clips drop location, comment, audio and chapters; formal CI also triggers on the publisher runner/state and recut route/lock adapter files.
 - [x] checked 2026-11-29 (#44215): no fix yet; remix 3.3.0 and @remix-run/test 1.2.0 still pin esbuild ^0.27.1. Recheck after a new @remix-run/test release. Dependency advisory: check whether a Remix / `@remix-run/test` release now clears GHSA-g7r4-m6w7-qqqr (needs esbuild 0.28.1+; #29302 found 3.3.0 did not). If one does, update within the declared range and run typecheck, both test suites and build; if not, record the date checked here. No overrides outside Remix's range. Small; `sol` is fine.
 - [x] 4f2ddec (#44317, posts/tutorial/404 clean; deck landmark fixed; axe check in test:browser) Posts accessibility pass: run axe in Chromium and WebKit on the built `dist/` for five posts, a tutorial, the 404 pages and the Redux Saga deck. Fix only what changes nothing visitors see (labels, landmarks, heading order in markup); anything visible goes back as an assessment for Ângelo. Small.
