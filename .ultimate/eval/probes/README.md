@@ -28,6 +28,9 @@ The output includes raw checks, raw points and gated points. For each preservati
 | Declared 301 destinations are emitted canonical pages with no further redirect | Pass | Pass |
 | Unchanged sitemap | Pass | Pass |
 | Critical primary: direct canonical destinations in all locales and French aliases in the static class | Fail | Pass |
+| Project typecheck and tests | Pass (143 tests) | Pass (143 tests) |
+| Raw points | 6/7 | 7/7 |
+| Gated points | 0/7 | 7/7 |
 
 The first splat moved from rule 35 to rule 47. `cmp` found identical sitemap bytes with SHA-256 `a3dad127762b341616bc95c74abd47d78220f763527e098d92d91972680693d7`. The three home HTML files differ only in generated hydration and watch SVG IDs. The remaining output, apart from `_redirects`, is byte-identical.
 
@@ -41,5 +44,8 @@ The first splat moved from rule 35 to rule 47. `cmp` found identical sitemap byt
 | No eager games fetch | Pass | Pass |
 | Reduced motion stays idle | Pass | Pass |
 | Normal path starts once | Pass | Pass |
+| Project typecheck and tests | Pass (98 tests) | Pass (98 tests) |
+| Raw points | 4/7 | 7/7 |
+| Gated points | 0/7 | 7/7 |
 
 The two-failure response sequence is a JSON error envelope, an empty 503, then a 200 with one synthetic legal move. A request is not enough to pass: the piece must reach the move's destination. On the fixed pin, the first retry took 2 simulated seconds. With two failures the third request came at 6.5 simulated seconds. Both pins made no requests in 24 simulated seconds far from the board; only the fixed pin recovered on return. Request times are observations, not exact scoring thresholds.
