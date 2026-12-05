@@ -60,7 +60,7 @@ step is one rename or one lock action.
 | `Rendered` | `clips.py:461` `with render_clip(pieces) as staged, review_lock(MEDIA)` |
 | `Check` | `clips.py:463` `require_cut(name, cut, cut_inputs(name, drafts))` |
 | `Commit` | `clips.py:151–154,466–472` `finish_render()` passes the recipe, draft and check updates to `review_io.py:77–118` `promote_clip()` in both modes. With autopublish it adds the queue. `promote_clip()` publishes the journal (`:100`), replaces the pair (`:104–105`) and each update (`:106–107`), then resolves the journal (`:113`). |
-| `ReaderStart`, `ReaderRead` | `controller.tsx:59,66` and `publish-snapshot.ts:54`: the review page, cut page and publisher snapshot each use `withReviewLock()` (`app/content/review-io.ts:9–33`), which runs `review_io.py`'s `review_lock` (`:239–241`) |
+| `ReaderStart`, `ReaderRead` | `controller.tsx:59,66` and `publish-snapshot.ts:54`: the review page, cut page and publisher snapshot each use `withReviewLock()` (`app/content/review-io.ts:9–33`), which runs `review_io.py`'s `review_lock` (`:242–244`) |
 | `Die` | `os._exit`, SIGKILL or a crash after any step; `promote_clip`'s `except BaseException` rollback (`:114–116`) is not credited: the model assumes the worst, that the process just stops |
 
 **Left out:** the bytes of a render, ffmpeg failures (they throw before `promote_clip`), fsync and

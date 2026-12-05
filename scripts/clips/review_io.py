@@ -202,6 +202,9 @@ def run_store_command(timeout_ms, args):
                 os.killpg(command.pid, 0)
             except ProcessLookupError:
                 break
+            except PermissionError:
+                # macOS can return EPERM while only zombies remain. Only ESRCH proves the group is gone.
+                pass
             time.sleep(0.01)
 
 

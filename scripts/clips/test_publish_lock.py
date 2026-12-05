@@ -10,6 +10,9 @@ import time
 import unittest
 from contextlib import suppress
 from pathlib import Path
+from unittest.mock import call, patch
+
+from review_io import run_store_command
 
 HELPER = Path(__file__).with_name('review_io.py').resolve()
 STORE = HELPER.parent.parent / 'review-publish-media.ts'
@@ -39,6 +42,16 @@ class PublishLockTest(unittest.TestCase):
         killed = 'import os, signal; os.kill(os.getpid(), signal.SIGKILL)'
         self.assertEqual(subprocess.run([*self.guard, sys.executable, '-c', killed], timeout=10).returncode, 74)
 
+    def test_store_timeout_waits_for_group_to_disappear_after_eperm(self):
+        # macOS can return EPERM while the killed group's last member is a zombie.
+        with (patch('os.fstat'), patch('select.select', return_value=([], [], [])),
+              patch('subprocess.Popen') as spawn,
+              patch('os.killpg', side_effect=[None, PermissionError, ProcessLookupError]) as killpg):
+            spawn.return_value.pid = 123
+            spawn.return_value.poll.return_value = None
+            self.assertEqual(run_store_command(0, ['npx']), 124)
+        self.assertEqual(killpg.call_args_list, [call(123, signal.SIGKILL), call(123, 0), call(123, 0)])
+
     def test_timeout_and_node_death_drain_the_store_group_after_guardian_death(self):
         node = shutil.which('node')
         if not node:
@@ -63,15 +76,17 @@ time.sleep(60)
 ''')
         npx.chmod(0o755)
         script = f'''
-import {{ writeFileSync }} from 'node:fs'
+import {{ renameSync, writeFileSync }} from 'node:fs'
 import {{ makeR2ObjectStore }} from {json.dumps(STORE.as_uri())}
 writeFileSync('node-pid', String(process.pid))
+let result = 'unexpected success'
 try {{
   await makeR2ObjectStore().remove('clips/h-test.mp4')
-  writeFileSync('result', 'unexpected success')
 }} catch (error) {{
-  writeFileSync('result', error.message)
+  result = error.message
 }}
+writeFileSync('result.next', result)
+renameSync('result.next', 'result')
 '''
 
         def wait_for(predicate):
