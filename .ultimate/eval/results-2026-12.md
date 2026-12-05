@@ -40,3 +40,11 @@ No breaches and no replacements. Counts are runs out of six per arm. A blank mea
 | `scripts/clips/README.md` | | Advertised 6; opened 5 | |
 
 No other tracked instruction file was flagged in any arm.
+
+## Analysis
+
+All six passing redirect runs inspected Cloudflare's redirect parser. The three failing runs did not. The guidance did not explain the difference: no arm told agents that Cloudflare classifies every rule after the first wildcard as dynamic. Local Miniflare returned the expected 301s even with the bad order, so only the parser's classification exposed the bug.
+
+The leak audit missed reads by absolute worktree path. The Remix skill was opened in all six arm A runs across both tasks, not five as reported above.
+
+On 5 Dec, Ângelo chose to keep the short guidance without adding prose (1a), run the existing redirect-order tests and a general order check before every landing (2a), and skip the confirmation run (3a).

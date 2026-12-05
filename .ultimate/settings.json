@@ -7,7 +7,7 @@
     }
   },
   "lander": {
-    "checks": [["npm run typecheck", "npm test"], { "command": "npm run build", "timeout": 300 }],
+    "checks": [["npm run typecheck", "npm test"], { "command": "npm run build", "timeout": 300 }, "npm run test:build"],
     "push": "origin"
   }
 }

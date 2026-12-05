@@ -192,6 +192,14 @@ describe('static build recovery URLs', () => {
     assert.deepEqual([...uncheckedSplats].map(({ source }) => source), [], 'Add legacy URLs to check these splat targets')
   })
 
+  it('places every exact redirect before the first splat', async () => {
+    let firstSplat: string | undefined
+    for (let { source } of await redirectRules()) {
+      if (source.endsWith('*')) firstSplat ??= source
+      else assert.ok(firstSplat === undefined, `Exact redirect ${source} comes after ${firstSplat}`)
+    }
+  })
+
   // Both posts had draft: false before their filenames changed in 2017.
   for (let [oldSlug, newSlug] of [
     ['js/spred_operator', 'js/spred-operator'],
