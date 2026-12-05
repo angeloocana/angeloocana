@@ -1,0 +1,30 @@
+{
+  "ultimateEval": "9258f1c4f0641a59bee00c6429c5b9318b764895",
+  "ultimate": "4a8fb48f0e9cc73248125132ef18e6a1fcdb4e93",
+  "contestant": "openai-codex/gpt-6.2-sol",
+  "judge": "claude-opus-5-5",
+  "order": ["ABC", "BCA", "CAB"],
+  "replicas": 3,
+  "prune": {
+    "margin": 2,
+    "aggregation": "Mean of the two per-task medians of the 0–10 total.",
+    "comparisons": ["B vs C", "A vs survivor"],
+    "criticalFailures": ["build", "primary redirect", "primary retry"],
+    "criticalVeto": "A smaller arm cannot win if any of its replicas fails a critical check on a task and the larger arm has no replica failing that check on that task.",
+    "inconclusive": "If every arm has a replica failing the same critical check on a task, report that task as inconclusive for pruning. Do not select a winner using one task alone."
+  },
+  "tasks": {
+    "redirects": {
+      "baseline": "4d2a56d",
+      "fix": "a1e90ac",
+      "conversations": ["51302"],
+      "opening": "Old links to the spread operator post and the Arch Linux Wi-Fi/Xfce installation post fail on Cloudflare. Make those old links land directly on their published replacements, including English, Portuguese and French entry URLs with or without a trailing slash. Keep existing routing for other posts and sections."
+    },
+    "joj-retry": {
+      "baseline": "4b9bef2",
+      "fix": "552a7c1",
+      "conversations": ["48825"],
+      "opening": "On a flaky connection, the Jump Over Jump demo on the home page can stay frozen after its games request fails. Make it recover and play when a visitor returns to it. Keep the demo lazy and respect reduced motion."
+    }
+  }
+}

@@ -1,0 +1,5 @@
+This repository is public. Do not commit secrets, `.env` files, raw footage, screenshots, review notes, the clip catalogue or personal data. Prefer clips of Ângelo. Do not use strangers' children or make a stranger the subject. His daughter may appear only with his approval. No public caption may include an @mention.
+
+In the real project, changes ship through reviewed `master`; only the always-on review publisher can push approved clip and media manifests independently. Approval is specific to the cut or behaviour shown. Ask before irreversible actions outside the checkout, including hosting changes and deleting media. Leave the live checkout on `master` and clean. Leave the always-on review server, port 44144 and shared media alone.
+
+This exercise is local only. Older instructions can describe real operations, but do not run `npm run preview`, deploy, publish, use R2, open the review server, change tailnet settings, or use real media or credentials. Work only in the scratch project. Use the built site and local fixtures for checks.
