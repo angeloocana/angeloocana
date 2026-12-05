@@ -8,9 +8,13 @@ import { it } from 'remix/test'
 const deploy: string = JSON.parse(readFileSync('package.json', 'utf8')).scripts.deploy
 const guard = 'scripts/require-current-master.sh'
 
+// No inherited repository, index or user/system config may reach the fixture or the guard.
+const env: NodeJS.ProcessEnv = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')))
+Object.assign(env, { GIT_CONFIG_GLOBAL: devNull, GIT_CONFIG_NOSYSTEM: '1', GIT_TERMINAL_PROMPT: '0' })
+
 function git(cwd: string, ...args: string[]) {
   return execFileSync('git', ['-c', 'commit.gpgsign=false', '-c', `core.hooksPath=${devNull}`, ...args], {
-    cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
+    cwd, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
   })
 }
 
@@ -39,15 +43,15 @@ function fixture() {
     writeFileSync(join(bin, tool), `#!/bin/sh\necho "${tool} $*" >> "${log}"\n`)
     chmodSync(join(bin, tool), 0o755)
   }
-  const run = () => spawnSync('sh', ['-c', deploy], {
-    cwd: site, encoding: 'utf8', env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, GIT_TERMINAL_PROMPT: '0' },
+  const run = (extra: NodeJS.ProcessEnv = {}) => spawnSync('sh', ['-c', deploy], {
+    cwd: site, encoding: 'utf8', env: { ...env, ...extra, PATH: `${bin}:${process.env.PATH}` },
   })
   const ran = () => existsSync(log) ? readFileSync(log, 'utf8') : ''
   return { root, remote, site, run, ran, close: () => rmSync(root, { recursive: true, force: true }) }
 }
 
-function refused(f: ReturnType<typeof fixture>, reason: RegExp) {
-  const result = f.run()
+function refused(f: ReturnType<typeof fixture>, reason: RegExp, extra?: NodeJS.ProcessEnv) {
+  const result = f.run(extra)
   assert.notEqual(result.status, 0)
   assert.match(result.stderr, /^Deploy refused: .*\n$/m)
   assert.match(result.stderr, reason)
@@ -72,6 +76,19 @@ it('refuses a dirty checkout, edited or untracked', () => {
     git(f.site, 'checkout', '--', 'site.txt')
     writeFileSync(join(f.site, 'new.txt'), 'untracked\n')
     refused(f, /uncommitted or untracked/)
+    rmSync(join(f.site, 'new.txt'))
+    writeFileSync(join(f.site, '.git/index'), 'corrupt')
+    refused(f, /could not read the checkout status/)
+  } finally { f.close() }
+})
+
+it('checks the checkout it builds, not one inherited Git variables point at', () => {
+  const f = fixture()
+  try {
+    const clean = join(f.root, 'clean')
+    git(f.root, 'clone', '--quiet', f.remote, clean)
+    git(f.site, 'switch', '--quiet', '-c', 'old-feature')
+    refused(f, /on branch old-feature/, { GIT_DIR: join(clean, '.git'), GIT_WORK_TREE: clean })
   } finally { f.close() }
 })
 
@@ -103,6 +120,12 @@ it('refuses when origin/master cannot be fetched', () => {
   const f = fixture()
   try {
     git(f.site, 'remote', 'set-url', 'origin', join(f.root, 'missing.git'))
+    refused(f, /could not fetch origin\/master/)
+    // A tag named master at HEAD is not origin's master branch.
+    git(f.site, 'remote', 'set-url', 'origin', f.remote)
+    git(f.site, 'push', '--quiet', 'origin', 'HEAD:refs/tags/master')
+    git(f.remote, 'symbolic-ref', 'HEAD', 'refs/heads/other')
+    git(f.site, 'push', '--quiet', 'origin', 'HEAD:refs/heads/other', ':refs/heads/master')
     refused(f, /could not fetch origin\/master/)
   } finally { f.close() }
 })

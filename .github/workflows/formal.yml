@@ -3,33 +3,43 @@ on:
   pull_request:
     paths:
       - formal/**
-      # review-release: the release boundary, its runner and its saved state
+      # review-release: the release boundary, its runner, its saved state and its replay
       - scripts/review-release.ts
       - scripts/review-publish-media.ts
       - scripts/publish-review.ts
       - app/content/publish.ts
-      # recut-transaction: the lock and journal, the rebuild, the cut route and the lock adapter
+      - scripts/review-release.test.ts
+      # recut-transaction: the lock and journal, the rebuild, the cut route, the lock adapter, its readers and replays
       - scripts/clips/review_io.py
       - scripts/clips/clips.py
       - app/actions/cut-page.tsx
       - app/content/cuts.ts
       - app/content/review-io.ts
+      - app/actions/controller.tsx
+      - scripts/publish-snapshot.ts
+      - scripts/clips/test_clips.py
+      - app/actions/review-intake.test.ts
       - .github/workflows/formal.yml
   push:
     branches: [master]
     paths:
       - formal/**
-      # review-release: the release boundary, its runner and its saved state
+      # review-release: the release boundary, its runner, its saved state and its replay
       - scripts/review-release.ts
       - scripts/review-publish-media.ts
       - scripts/publish-review.ts
       - app/content/publish.ts
-      # recut-transaction: the lock and journal, the rebuild, the cut route and the lock adapter
+      - scripts/review-release.test.ts
+      # recut-transaction: the lock and journal, the rebuild, the cut route, the lock adapter, its readers and replays
       - scripts/clips/review_io.py
       - scripts/clips/clips.py
       - app/actions/cut-page.tsx
       - app/content/cuts.ts
       - app/content/review-io.ts
+      - app/actions/controller.tsx
+      - scripts/publish-snapshot.ts
+      - scripts/clips/test_clips.py
+      - app/actions/review-intake.test.ts
       - .github/workflows/formal.yml
 
 permissions:
