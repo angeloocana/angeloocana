@@ -3,6 +3,10 @@
   "ultimate": "4a8fb48f0e9cc73248125132ef18e6a1fcdb4e93",
   "contestant": "openai-codex/gpt-6.2-sol",
   "judge": "claude-opus-5-5",
+  "scoring": {
+    "automatedPoints": 7,
+    "judgePoints": ["narrow scope", "regression-test quality", "fit with existing code"]
+  },
   "order": ["ABC", "BCA", "CAB"],
   "replicas": 3,
   "prune": {
