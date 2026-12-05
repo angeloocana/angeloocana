@@ -106,7 +106,7 @@ file pauses dispatches here.
 
 - [x] 2f25718 (#58072) Publish lock flake: the supervisor exited 1 instead of 124 when macOS returned `EPERM` from `killpg(group, 0)` while reaping the killed group. `review_io.py` now keeps the flock until `ESRCH` confirms the group is gone. The regression fails on the old code, and the timeout and Node-death test passed 20 consecutive runs with six CPU burners.
 
-- [~] #58531 Urgent takedown route mostly untested: `takeDownReviewClip()` in `app/content/review-takedown.ts:7-28` backs **Remove public files now…** on /review. `app/actions/controller.test.ts:292-295` covers only autopublish off (409); `scripts/review-release.test.ts:195` covers the publisher side. Untested with `REVIEW_AUTOPUBLISH=1`: a pending legacy publish → 409 (`:9`); missing or non-`true` `confirm`, or a non-JSON body → 400 (`:10-11`); unknown id → 404; a clip not rejected → 409 and the CLI is never run (`:12-14`); CLI exit 75 → 409 "in progress" (`:23`); any other failure → 502 whose body never contains the CLI's stderr (`:24-25`); success → `{removed:true}` and the CLI got exactly `--takedown <id>` under `--publish-lock`. Stub the CLI with `PYTHON` pointing at a temp script that records argv and exits with a chosen code; temp media root; never the real publisher. No behaviour change. Small; `sol` is fine.
+- [x] d6461df (#58531) Urgent takedown tests cover legacy recovery, missing or invalid confirmation, unknown and unrejected clips, a busy publish lock, CLI failure and success. The stub records the exact locked command and verifies that refusals never run it. Putting stderr in the 502 response failed the leak test. No production code changed.
 
 ## Needs Ângelo
 
