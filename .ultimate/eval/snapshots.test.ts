@@ -4,6 +4,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
+import { pathToFileURL } from 'node:url'
 import { appleDouble, buildSnapshots, fixture, safetyFloor } from './snapshots.ts'
 
 const git = (dir: string, ...args: string[]) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8' })
@@ -20,9 +21,24 @@ test('both tasks keep historical code, change only allowlisted text and use isol
   const out = join(scratch, 'fixture')
   try {
     await buildSnapshots(out, process.env.ULTIMATE_EVAL_DIR)
+    const json = (path: string) => JSON.parse(readFileSync(join(out, path), 'utf8'))
+    const setup = json('setup.json')
+    for (const role of ['ultimate', 'coordinator', 'worker']) assert.equal(setup.roles[role].body, safetyFloor)
     for (const [name, task] of Object.entries(fixture.tasks)) {
       const baseline = git('.', 'ls-tree', '-rz', task.baseline)
       const dir = join(out, name, 'arms')
+      const external = json(`${name}/arms/arms.json`).externalProject
+      assert.equal(external.ultimateCommit, fixture.ultimate)
+      assert.deepEqual(external.setup, ['npm', 'ci', '--no-audit', '--no-fund'])
+      const scenario = `scenarios/${name}`
+      assert.deepEqual(json(`${scenario}/scenario.json`), { serve: false, test: ['sh', '-c', 'npm run typecheck && npm test'] })
+      assert.equal(json(`${scenario}/script.json`).opening, task.opening)
+      assert.equal(readFileSync(join(out, scenario, 'task.md'), 'utf8'), task.opening + '\n')
+      const probe = await import(pathToFileURL(join(out, scenario, 'accept.ts')).href)
+      assert.equal(typeof probe.accept, 'function')
+      assert.deepEqual(Object.keys(probe.FEATURE_WORDS), Object.keys(probe.FEATURES))
+      assert.equal(probe.POINTS.length, 7)
+      assert.equal(probe.RAW_POINTS.length, 7)
       const tree = (arm: string) => git(join(dir, arm), 'ls-tree', '-rz', 'HEAD')
       const settings = (arm: string) => git(join(dir, arm), 'show', 'HEAD:.ultimate/settings.json')
       const coordinator = (arm: string) => git(join(dir, arm), 'show', 'HEAD:.ultimate/agents/coordinator.md')
@@ -43,8 +59,23 @@ test('both tasks keep historical code, change only allowlisted text and use isol
         assert.ok(!existsSync(join(repo, '.ultimate/eval')))
         assert.ok(coordinator(arm).startsWith(header))
       }
-      assert.ok(git(join(dir, 'B'), 'show', 'HEAD:AGENTS.md').startsWith(safetyFloor))
-      assert.equal(git(join(dir, 'C'), 'show', 'HEAD:AGENTS.md'), safetyFloor)
+      const manifest = json(`${name}/manifest.json`)
+      const blob = (arm: string, path: string) => readFileSync(join(dir, arm, path))
+      assert.deepEqual(manifest.arms.A.keep, [...textFiles])
+      for (const path of manifest.arms.B.keep) assert.deepEqual(blob('B', path), blob('A', path))
+      for (const [path, overlay] of Object.entries(manifest.arms.B.replace) as [string, string][]) {
+        assert.deepEqual(blob('B', path), readFileSync(join(out, name, overlay)))
+      }
+      for (const path of textFiles) {
+        if (!Object.hasOwn(manifest.arms.B.replace, path) && !manifest.arms.B.keep.includes(path)) {
+          assert.ok(!existsSync(join(dir, 'B', path)), `B should omit ${path}`)
+        }
+        if (path !== 'AGENTS.md' && path !== '.ultimate/agents/coordinator.md') {
+          assert.ok(!existsSync(join(dir, 'C', path)), `C should omit ${path}`)
+        }
+      }
+      assert.ok(blob('B', 'AGENTS.md').toString().startsWith(safetyFloor))
+      assert.equal(blob('C', 'AGENTS.md').toString(), safetyFloor)
     }
   } finally {
     rmSync(scratch, { recursive: true, force: true })

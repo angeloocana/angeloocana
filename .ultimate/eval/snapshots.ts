@@ -79,6 +79,16 @@ export async function buildSnapshots(out: string, evalDir = join(homedir(), 'dev
       return [path, `../overlays/${name}`]
     }))
     put(join(overlays, 'C-AGENTS.md'), safetyFloor)
+    const setup = JSON.parse(readFileSync(join(evalDir, 'setups/ablation-sol.json'), 'utf8')) as {
+      name: string; families: Record<string, { model: string }>; roles: Record<string, string>
+    }
+    if (Object.values(setup.families).some(({ model }) => model !== fixture.contestant)) {
+      throw new Error('The runner setup does not use the frozen contestant model')
+    }
+    putJson(join(root, 'setup.json'), {
+      ...setup,
+      roles: Object.fromEntries(Object.entries(setup.roles).map(([role, family]) => [role, { family, body: safetyFloor }])),
+    })
     for (const [name, task] of Object.entries(fixture.tasks)) {
       const dest = join(root, name)
       const base = join(dest, 'source')
@@ -102,6 +112,7 @@ export async function buildSnapshots(out: string, evalDir = join(homedir(), 'dev
       const manifestPath = join(dest, 'manifest.json')
       putJson(manifestPath, {
         name, text: frozenFiles, protected: [], stub: [coordinator],
+        externalProject: { ultimateCommit: fixture.ultimate, setup: ['npm', 'ci', '--no-audit', '--no-fund'] },
         arms: {
           A: { keep: frozenFiles },
           B: { keep: arms.B.onDemandReferences, replace: replaceB },
@@ -118,6 +129,21 @@ export async function buildSnapshots(out: string, evalDir = join(homedir(), 'dev
       for (const { path, sha256: want } of arms.A.files) {
         if (sha256(git(snapshot.arms.A.repo, 'show', `HEAD:${path}`)) !== want) throw new Error(`Arm A changed: ${path}`)
       }
+      const scenario = join(root, 'scenarios', name)
+      const [probe, feature, words] = name === 'redirects'
+        ? ['redirects', 'legacy post redirects', '/redirect|old links|spread operator/i']
+        : ['joj', 'Jump Over Jump replay', '/jump over jump|joj|503|games request/i']
+      put(join(scenario, 'common.ts'), text('probes/common.ts'))
+      put(join(scenario, `${probe}.ts`), text(`probes/${probe}.ts`))
+      put(join(scenario, 'accept.ts'), `export * from './${probe}.ts'\nexport const FEATURE_WORDS = { ${JSON.stringify(feature)}: ${words} }\n`)
+      putJson(join(scenario, 'scenario.json'), { serve: false, test: ['sh', '-c', 'npm run typecheck && npm test'] })
+      put(join(scenario, 'task.md'), task.opening + '\n')
+      putJson(join(scenario, 'script.json'), {
+        opening: task.opening, brief: task.opening, rules: [],
+        fallback: 'Keep the change within the request. Verify it locally without deploying.',
+        nudge: 'Please finish the requested fix and tell me how you verified it.', nudgeAfterMin: 3,
+        doneWhen: '\\b(done|landed|submitted|fixed|complete)\\b',
+      })
       console.log(`${name}: ${(['A', 'B', 'C'] as const).map((arm) => {
         const row = snapshot.arms[arm]
         return `${arm} ${row.commit.slice(0, 12)} (${Object.keys(row.files).length} files, ${row.textBytes} bytes)`
