@@ -144,6 +144,43 @@ class ClipRenderTest(unittest.TestCase):
         self.assertEqual((mp4.read_bytes(), jpg.read_bytes()), before)
         self.assertEqual(set(out.iterdir()), {mp4, jpg})
 
+    def test_rendered_clip_drops_source_metadata_audio_and_chapters(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        clips = load_clip_tools(root)
+        meta = root / 'meta.txt'
+        meta.write_text(';FFMETADATA1\nlocation=+12.3456+012.3456/\ncomment=private source note\n'
+                        '[CHAPTER]\nTIMEBASE=1/1000\nSTART=0\nEND=500\ntitle=Secret chapter\n', encoding='utf-8')
+        source = root / 'source.mp4'
+        clips.ffmpeg('-f', 'lavfi', '-i', 'testsrc2=size=96x160:rate=30', '-f', 'lavfi', '-i', 'sine=frequency=440',
+                     '-i', str(meta), '-map', '0:v', '-map', '1:a', '-map_metadata', '2', '-map_chapters', '2', '-t', '1',
+                     '-movflags', '+use_metadata_tags', str(source))
+
+        def probe(path):
+            out = subprocess.run(['ffprobe', '-v', 'error', '-show_entries', 'format_tags:stream=codec_type:stream_tags:chapter',
+                                  '-of', 'json', str(path)], check=True, capture_output=True, text=True).stdout
+            info = json.loads(out)
+            tags = [info.get('format', {}).get('tags', {}), *(s.get('tags', {}) for s in info['streams'])]
+            return info, ' '.join(f'{k}={v}' for t in tags for k, v in t.items())
+
+        # The fixture really carries what the render must drop.
+        info, tags = probe(source)
+        self.assertIn('audio', [s['codec_type'] for s in info['streams']])
+        self.assertTrue(info['chapters'])
+        self.assertIn('+12.3456', tags)
+        self.assertIn('private source note', tags)
+
+        with clips.render_clip([['vid', 'source.mp4', 0, 0.6, 0.5]]) as (mp4, jpg):
+            info, tags = probe(mp4)
+            self.assertEqual([s['codec_type'] for s in info['streams']], ['video'])
+            self.assertEqual(info.get('chapters'), [])
+            self.assertNotIn('location', tags)
+            self.assertNotIn('+12.3456', tags)
+            self.assertNotIn('comment', tags)
+            self.assertNotIn('private source note', tags)
+            self.assertNotIn('Secret chapter', tags)
+            _, poster_tags = probe(jpg)
+            self.assertNotIn('private source note', poster_tags)
+
     def test_next_lock_recovers_pair_after_interrupted_promotion_and_recovery(self):
         child = '''
 import os

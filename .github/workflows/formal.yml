@@ -1,10 +1,36 @@
 name: Formal model
 on:
   pull_request:
-    paths: [formal/**, scripts/review-release.ts, scripts/review-publish-media.ts, scripts/clips/review_io.py, scripts/clips/clips.py, .github/workflows/formal.yml]
+    paths:
+      - formal/**
+      # review-release: the release boundary, its runner and its saved state
+      - scripts/review-release.ts
+      - scripts/review-publish-media.ts
+      - scripts/publish-review.ts
+      - app/content/publish.ts
+      # recut-transaction: the lock and journal, the rebuild, the cut route and the lock adapter
+      - scripts/clips/review_io.py
+      - scripts/clips/clips.py
+      - app/actions/cut-page.tsx
+      - app/content/cuts.ts
+      - app/content/review-io.ts
+      - .github/workflows/formal.yml
   push:
     branches: [master]
-    paths: [formal/**, scripts/review-release.ts, scripts/review-publish-media.ts, scripts/clips/review_io.py, scripts/clips/clips.py, .github/workflows/formal.yml]
+    paths:
+      - formal/**
+      # review-release: the release boundary, its runner and its saved state
+      - scripts/review-release.ts
+      - scripts/review-publish-media.ts
+      - scripts/publish-review.ts
+      - app/content/publish.ts
+      # recut-transaction: the lock and journal, the rebuild, the cut route and the lock adapter
+      - scripts/clips/review_io.py
+      - scripts/clips/clips.py
+      - app/actions/cut-page.tsx
+      - app/content/cuts.ts
+      - app/content/review-io.ts
+      - .github/workflows/formal.yml
 
 permissions:
   contents: read
