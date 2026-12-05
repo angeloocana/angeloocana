@@ -19,7 +19,9 @@ cp -R "$scratch/fixture/scenarios/." "$scratch/eval/scenarios/"
 
 For snapshot tests, run `ULTIMATE_EVAL_DIR="$scratch/eval" node --test .ultimate/eval/snapshots.test.ts`. These outputs contain task provenance and other arms. Never use their parent directory as a contestant working directory. Delete the scratch directory after collecting the results you need.
 
-Arm A uses the tagged blobs and checks their full hashes. B uses the domain-only material and C the common floor. The coordinator frontmatter is identical. All six snapshots have one commit, no remotes or alternates, and identical code and lockfiles within each task. The common fixture drops the private backlog and an unused legacy AppleDouble sidecar that macOS tar consumes as metadata. It disables release actions and local dispatch, omits host automations and has no push target.
+The generated `manifest.json` gives both tasks the same text rules and maps each task to its own sanitized source commit. `arms/arms.json` selects the `redirects` snapshots built from `4d2a56d` and the `joj` snapshots built from `4b9bef2`. The runner also requires a default arm set; neither site task uses it.
+
+Arm A uses the tagged blobs and checks their full hashes. B uses the domain-only material and C the common floor. The coordinator frontmatter is identical. All six task snapshots have one commit, no remotes or alternates, and identical code and lockfiles within each task. The common fixture drops the private backlog and an unused legacy AppleDouble sidecar that macOS tar consumes as metadata. It disables release actions and local dispatch, omits host automations and has no push target.
 
 ## Calibrate
 
@@ -30,20 +32,39 @@ See [the probes and raw calibration results](probes/README.md). The historical f
 Run from the scratch `eval/` checkout. `prompts` always uses a local fake provider and needs no `--fake-provider` flag. The shared `setup.json` injects the same safety floor for every role and arm. Each report shows the injected project root and advertised skill metadata. The fake director only reaches the three roles; it does not open skills or references.
 
 ```sh
-for task in redirects joj-retry; do
-  node src/cli.ts prompts --arms "$scratch/fixture/$task/arms/arms.json" \
+for task in redirects joj; do
+  node src/cli.ts prompts --arms "$scratch/fixture/arms/arms.json" \
     --scenario "$task" --setup "$scratch/fixture/setup.json" || break
 done
 ```
 
-The `cca465f` smoke check captured all 18 prompts across both tasks. One fake redirects replica on B completed sandboxed setup, typecheck, 143 tests, the build and the leak audit. An empty contestant commit left the baseline bug in place: `RAW_POINTS` was 6/7 and gated `POINTS` was 0/7. The scratch results were deleted.
+Step 3b captured all 18 prompts across both tasks. Do not use the live Ultimate app for preflight or a dry run.
 
-Do not use the live Ultimate app for preflight or a dry run. At `cca465f`, `ablate --replicas 1` still runs all three arms. The blind exporter refuses unscored batches and reveal requires all arms. Do not relabel dry results as scored to get past those checks.
+## Dry run without model calls
+
+From the scratch `eval/` checkout, run one task at a time. Use a local fake-driver module exporting `answer(body)`, such as the runner's `scenarios/external-smoke/fake.ts` adapted to the site opening and an inert change. Do not omit `--fake-provider`: `--dry` replaces the judge, not the contestant. If the fake driver commits directly, write `{"branchOptional":true}` to `scenarios/<task>/expect.json` in the scratch checkout only.
+
+```sh
+task=redirects # Then repeat with task=joj.
+node src/cli.ts ablate --arms "$scratch/fixture/arms/arms.json" \
+  --task "$task" --setup "$scratch/fixture/setup.json" --foreground \
+  --dry --arm B --replicas 1 --fake-provider "$scratch/fake.ts" --name "site-dry-$task"
+```
+
+Check the leak audit, the `blind/` bundle, the frozen stub scores and the reveal in `runs/`. Expect `Prune: dry, no winner`. Dry records cannot count toward a scored batch. Delete the scratch results after inspection.
 
 ## Start the scored batch after approval
 
-Wait for step 3b, the acceptance-output integrity fix, and task-specific arm-set support. Book a Mac slot with Ultimate's @ultimate. Start under a one-minute load of about 12, pause above about 20, and run only one batch at a time. Wait for other `ultimate-eval` runs to finish first.
+Book a Mac slot with ultimate's @ultimate first. Start under a one-minute load of about 12 and pause above about 20. Run one batch at a time and wait for other `ultimate-eval` runs to finish first.
 
-Use `node src/cli.ts ablate --replicas 3 --setup "$scratch/fixture/setup.json" --foreground --name site-agent-text` with the updated runner's task-to-arm-set options. Pair `redirects` with `fixture/redirects/arms/arms.json` and `joj-retry` with `fixture/joj-retry/arms/arms.json`. **Do not pass both tasks under one `--arms` at the current pin:** they have different baselines. Re-pin and record the exact command once the runner supports both task pairs in one batch.
+Run from the scratch `eval/` checkout with a fresh fixture and no dry overrides:
 
-Budget 90 to 210 minutes for the 18 serial runs, excluding Mac load holds. The estimate is 190 to 280k contestant output tokens and 0.8 to 2.5M uncached input tokens, plus judging. Only gated `POINTS` count toward pruning; keep `RAW_POINTS` for diagnosis.
+```sh
+node src/cli.ts ablate --arms "$scratch/fixture/arms/arms.json" \
+  --task redirects --task joj --replicas 3 --setup "$scratch/fixture/setup.json" \
+  --foreground --name site-agent-text
+```
+
+Budget 90 to 210 minutes for the 18 serial runs, excluding Mac load holds. Estimate 190,000 to 280,000 contestant output tokens and 0.8 to 2.5 million uncached input tokens, plus judge calls.
+
+Check that the batch completed and review the leak audits. Run `node src/cli.ts blind export site-agent-text`, then `node src/cli.ts blind judge site-agent-text` to freeze the judge scores. Run `node src/cli.ts blind reveal site-agent-text` only after the scores are frozen. Only gated `POINTS` count toward pruning; keep `RAW_POINTS` for diagnosis.

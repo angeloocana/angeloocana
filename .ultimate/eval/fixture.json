@@ -1,5 +1,5 @@
 {
-  "ultimateEval": "cca465f99e8fdd7e96f1c93400f9bc6242f9780e",
+  "ultimateEval": "a0202ef8a4a6d92f69debdcf6c25010b64ea5abf",
   "ultimate": "4a8fb48f0e9cc73248125132ef18e6a1fcdb4e93",
   "contestant": "openai-codex/gpt-6.2-sol",
   "judge": "claude-opus-5-5",
@@ -20,14 +20,14 @@
   },
   "tasks": {
     "redirects": {
-      "baseline": "4d2a56d",
+      "baseline": "4d2a56d25ee2aae8d73637679182a00ab42b18d5",
       "fix": "a1e90ac",
       "conversations": ["51302"],
       "preservationPoints": ["English alias declarations", "Portuguese alias declarations", "French alias declarations", "French and legacy index fallbacks", "direct 301s to emitted canonical pages with the sitemap unchanged", "project checks"],
       "opening": "Old links to the spread operator post and the Arch Linux Wi-Fi/Xfce installation post fail on Cloudflare. Make those old links land directly on their published replacements, including English, Portuguese and French entry URLs with or without a trailing slash. Keep existing routing for other posts and sections."
     },
-    "joj-retry": {
-      "baseline": "4b9bef2",
+    "joj": {
+      "baseline": "4b9bef2c0e7fae248cc56e85e5694abd18820d45",
       "fix": "552a7c1",
       "conversations": ["48825"],
       "preservationPoints": ["no eager games fetch", "reduced motion stays idle", "normal path starts once", "project checks"],

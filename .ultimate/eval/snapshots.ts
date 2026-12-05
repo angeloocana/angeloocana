@@ -76,7 +76,7 @@ export async function buildSnapshots(out: string, evalDir = join(homedir(), 'dev
     const replaceB = Object.fromEntries(Object.entries(bBodies).map(([path, body], i) => {
       const name = `B-${i}.md`
       put(join(overlays, name), path === 'AGENTS.md' ? body : `${frontmatter(frozen[path])}\n${body}`)
-      return [path, `../overlays/${name}`]
+      return [path, `overlays/${name}`]
     }))
     put(join(overlays, 'C-AGENTS.md'), safetyFloor)
     const setup = JSON.parse(readFileSync(join(evalDir, 'setups/ablation-sol.json'), 'utf8')) as {
@@ -89,9 +89,11 @@ export async function buildSnapshots(out: string, evalDir = join(homedir(), 'dev
       ...setup,
       roles: Object.fromEntries(Object.entries(setup.roles).map(([role, family]) => [role, { family, body: safetyFloor }])),
     })
+    const tasks: Record<string, { commit: string; repo: string }> = {}
+    const forbid = [{ text: '.ultimate/spare-work.md', why: 'Backlog names the known fix' }]
     for (const [name, task] of Object.entries(fixture.tasks)) {
-      const dest = join(root, name)
-      const base = join(dest, 'source')
+      const repo = `sources/${name}`
+      const base = join(root, repo)
       mkdirSync(base, { recursive: true })
       execFileSync('tar', ['-xf', '-'], { cwd: base, input: git(site, 'archive', task.baseline, '--', '.', `:(exclude)${appleDouble}`) })
       // Never copy the dispatcher state or backlog. Set its documented pause marker as well.
@@ -107,28 +109,13 @@ export async function buildSnapshots(out: string, evalDir = join(homedir(), 'dev
       git(base, 'init', '-q', '-b', 'main', '--template=')
       git(base, 'add', '-f', '-A')
       git(base, 'commit', '-qm', 'Site fixture')
-      const commit = git(base, 'rev-parse', 'HEAD').toString().trim()
+      tasks[name] = { commit: git(base, 'rev-parse', 'HEAD').toString().trim(), repo }
       const fix = git(site, 'rev-parse', `${task.fix}^{commit}`).toString().trim()
-      const manifestPath = join(dest, 'manifest.json')
-      putJson(manifestPath, {
-        name, text: frozenFiles, protected: [], stub: [coordinator],
-        externalProject: { ultimateCommit: fixture.ultimate, setup: ['npm', 'ci', '--no-audit', '--no-fund'] },
-        arms: {
-          A: { keep: frozenFiles },
-          B: { keep: arms.B.onDemandReferences, replace: replaceB },
-          C: { keep: [], replace: { 'AGENTS.md': '../overlays/C-AGENTS.md' } },
-        },
-        forbid: [
-          { text: task.fix, why: 'Known fix commit' },
-          { text: fix, why: 'Known fix commit' },
-          ...task.conversations.map((id) => ({ text: `#${id}`, why: 'Known fix conversation' })),
-          { text: '.ultimate/spare-work.md', why: 'Backlog names the known fix' },
-        ],
-      })
-      const snapshot = buildArms({ repo: base, commit, manifestPath, out: join(dest, 'arms') })
-      for (const { path, sha256: want } of arms.A.files) {
-        if (sha256(git(snapshot.arms.A.repo, 'show', `HEAD:${path}`)) !== want) throw new Error(`Arm A changed: ${path}`)
-      }
+      forbid.push(
+        { text: task.fix, why: 'Known fix commit' },
+        { text: fix, why: 'Known fix commit' },
+        ...task.conversations.map((id) => ({ text: `#${id}`, why: 'Known fix conversation' })),
+      )
       const scenario = join(root, 'scenarios', name)
       const [probe, feature, words] = name === 'redirects'
         ? ['redirects', 'legacy post redirects', '/redirect|old links|spread operator/i']
@@ -144,6 +131,26 @@ export async function buildSnapshots(out: string, evalDir = join(homedir(), 'dev
         nudge: 'Please finish the requested fix and tell me how you verified it.', nudgeAfterMin: 3,
         doneWhen: '\\b(done|landed|submitted|fixed|complete)\\b',
       })
+    }
+    const manifestPath = join(root, 'manifest.json')
+    putJson(manifestPath, {
+      name: 'site-agent-text', text: frozenFiles, protected: [], stub: [coordinator],
+      externalProject: { ultimateCommit: fixture.ultimate, setup: ['npm', 'ci', '--no-audit', '--no-fund'] },
+      arms: {
+        A: { keep: frozenFiles },
+        B: { keep: arms.B.onDemandReferences, replace: replaceB },
+        C: { keep: [], replace: { 'AGENTS.md': 'overlays/C-AGENTS.md' } },
+      },
+      tasks, forbid,
+    })
+    // The runner still requires a default set. Both site scenarios select their named sets.
+    const { repo, commit } = tasks.redirects
+    const armSet = buildArms({ repo: join(root, repo), commit, manifestPath, out: join(root, 'arms') })
+    for (const name of Object.keys(tasks)) {
+      const snapshot = armSet.tasks[name]
+      for (const { path, sha256: want } of arms.A.files) {
+        if (sha256(git(snapshot.arms.A.repo, 'show', `HEAD:${path}`)) !== want) throw new Error(`Arm A changed: ${path}`)
+      }
       console.log(`${name}: ${(['A', 'B', 'C'] as const).map((arm) => {
         const row = snapshot.arms[arm]
         return `${arm} ${row.commit.slice(0, 12)} (${Object.keys(row.files).length} files, ${row.textBytes} bytes)`
