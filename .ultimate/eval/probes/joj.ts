@@ -17,7 +17,10 @@ const GAMES_URL = '/data/joj-games.json'
 // One legal move by the first white piece. No downloaded game or media bytes are needed.
 const GAMES = { games: [[[0, 7, 0, 6]]] }
 
-export const POINTS = [[PRIMARY], [TWICE], [AWAY], [LAZY], [REDUCED], [NORMAL], [PROJECT_TESTS]]
+const recovery = [[PRIMARY], [TWICE], [AWAY]]
+const preservation = [[LAZY], [REDUCED], [NORMAL], [PROJECT_TESTS]]
+export const RAW_POINTS = [...recovery, ...preservation]
+export const POINTS = [...recovery, ...preservation.map((point) => [PRIMARY, ...point])]
 export const CRITICAL = [BUILD, PRIMARY]
 export const FEATURES = { 'Jump Over Jump replay': [PRIMARY, TWICE, AWAY, LAZY, REDUCED, NORMAL] }
 

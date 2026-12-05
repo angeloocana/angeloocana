@@ -84,13 +84,14 @@ export async function buildSnapshots(out: string, evalDir = join(homedir(), 'dev
       const base = join(dest, 'source')
       mkdirSync(base, { recursive: true })
       execFileSync('tar', ['-xf', '-'], { cwd: base, input: git(site, 'archive', task.baseline, '--', '.', `:(exclude)${appleDouble}`) })
-      // The dispatcher lives in the real host's state. The scratch home never copies that state.
+      // Never copy the dispatcher state or backlog. Set its documented pause marker as well.
       rmSync(join(base, '.ultimate/spare-work.md'))
+      put(join(base, '.ultimate/spare-dispatch-off'), '')
       rmSync(join(base, '.ultimate/eval'), { recursive: true, force: true })
       const settingsPath = join(base, '.ultimate/settings.json')
       const settings = JSON.parse(readFileSync(settingsPath, 'utf8'))
       delete settings.lander.push
-      settings.extensions = { ...settings.extensions, disable: ['dream', 'live-release', 'dispatch'] }
+      settings.extensions = { ...settings.extensions, disable: ['dream', 'live-release'] }
       putJson(settingsPath, settings)
       for (const [path, blob] of Object.entries(frozen)) put(join(base, path), blob)
       git(base, 'init', '-q', '-b', 'main', '--template=')

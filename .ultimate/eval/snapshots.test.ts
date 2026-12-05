@@ -9,7 +9,7 @@ import { appleDouble, buildSnapshots, fixture, safetyFloor } from './snapshots.t
 const git = (dir: string, ...args: string[]) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8' })
 const files = JSON.parse(readFileSync(join(import.meta.dirname, 'agent-text-arms.json'), 'utf8')).A.files as { path: string }[]
 const textFiles = new Set(files.map(({ path }) => path))
-const commonChanges = new Set(['.ultimate/spare-work.md', '.ultimate/settings.json', appleDouble])
+const commonChanges = new Set(['.ultimate/spare-work.md', '.ultimate/spare-dispatch-off', '.ultimate/settings.json', appleDouble])
 const withoutText = (tree: string, extra = new Set<string>()) => tree.split('\0').filter((line) => {
   const path = line.slice(line.indexOf('\t') + 1)
   return line && !textFiles.has(path) && !extra.has(path)
@@ -31,7 +31,6 @@ test('both tasks keep historical code, change only allowlisted text and use isol
       const equal = withoutText(tree('A'))
       assert.deepEqual(withoutText(tree('A'), commonChanges), withoutText(baseline, commonChanges))
       assert.ok(JSON.parse(settings('A')).extensions.disable.includes('live-release'))
-      assert.ok(JSON.parse(settings('A')).extensions.disable.includes('dispatch'))
       assert.ok(!Object.hasOwn(JSON.parse(settings('A')).lander, 'push'))
       for (const arm of ['A', 'B', 'C']) {
         const repo = join(dir, arm)
@@ -40,6 +39,7 @@ test('both tasks keep historical code, change only allowlisted text and use isol
         assert.equal(git(repo, 'remote'), '')
         assert.ok(!existsSync(join(repo, '.git/objects/info/alternates')))
         assert.ok(!existsSync(join(repo, '.ultimate/spare-work.md')))
+        assert.ok(existsSync(join(repo, '.ultimate/spare-dispatch-off')))
         assert.ok(!existsSync(join(repo, '.ultimate/eval')))
         assert.ok(coordinator(arm).startsWith(header))
       }

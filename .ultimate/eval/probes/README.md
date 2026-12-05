@@ -6,14 +6,16 @@ The runner's acceptance command installs the locked dependencies and runs the si
 
 ## Calibration
 
-Extract each revision with `git archive REV | tar -xf - -C SCRATCH_CHECKOUT`. Install from the populated npm cache with `npm ci --offline --ignore-scripts --no-audit --no-fund`. Then run the relevant probe:
+Extract each revision with `git archive REV | tar -xf - -C SCRATCH_CHECKOUT`. Initialize an isolated repository and commit the files before running the project checks. The intake tests read `HEAD:app/content/clips.json`, so a bare archive does not suffice. Point `ANGELOOCANA_MEDIA` at an empty scratch directory. Install from the populated npm cache with `npm ci --offline --ignore-scripts --no-audit --no-fund`. Then run the relevant probe:
 
 ```sh
-node .ultimate/eval/probes/calibrate.ts redirects SCRATCH_CHECKOUT
-node .ultimate/eval/probes/calibrate.ts joj SCRATCH_CHECKOUT
+# Run npm run typecheck and npm test in the scratch checkout first.
+# Pass `fail` if either command fails; omit this argument if neither was run.
+node .ultimate/eval/probes/calibrate.ts redirects SCRATCH_CHECKOUT pass
+node .ultimate/eval/probes/calibrate.ts joj SCRATCH_CHECKOUT pass
 ```
 
-These are raw results. A baseline can pass a preservation check without fixing the bug. The site's full suite was not run in calibration.
+The output includes raw checks, raw points and gated points. For each preservation point, `POINTS` adds the primary bug check to the corresponding `RAW_POINTS` entry. When wiring the runner, keep both vectors: use `POINTS` for the total and `RAW_POINTS` for diagnostics. The tables below show the raw checks.
 
 | Redirect check | `4d2a56d` | `a1e90ac` |
 | --- | --- | --- |

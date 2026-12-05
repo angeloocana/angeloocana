@@ -1,8 +1,8 @@
 {
   "fixtureRules": [
-    "Build B and C later, in isolated scratch fixtures only. Keep code, tooling, and the common safety and ownership rules identical across all arms.",
+    "Generate the site arm snapshots with snapshots.ts. Keep code, tooling, and the common safety and ownership rules identical across all arms. Inject common-floor.md through the same role setup in all three arms when the runner supports site projects.",
     "Keep relevant frontmatter unchanged. A records whole Git blobs including frontmatter; the bodies are the prose under test.",
-    "Exclude this manifest and .ultimate/spare-work.md from all fixtures. Disable the dispatcher. Do not expose the tag, repository history, other arms, or the hidden probes to contestants."
+    "Exclude this manifest, the hidden probes and .ultimate/spare-work.md from all fixtures. Set .ultimate/spare-dispatch-off and never copy host automations. Do not expose the tag, repository history or other arms to contestants."
   ],
   "A": {
     "name": "Full",

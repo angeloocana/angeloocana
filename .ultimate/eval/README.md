@@ -19,7 +19,7 @@ Arm A uses the tagged blobs and checks their full hashes. B uses the domain-only
 
 ## Calibrate
 
-See [the probes and raw calibration results](probes/README.md). The historical fixes should turn the bug assertions green and leave the preservation checks green. Do not count a passed invariant as evidence that the historical bug was fixed. Run the typecheck and server tests on the installed acceptance checkout; use `npm run build` and the loopback `dist/` fixture, never the Wrangler preview or real media.
+See [the probes and raw calibration results](probes/README.md). The historical fixes turn the bug assertions green and leave the preservation checks green. The scorer records both the raw and gated seven-point vectors. A preservation check earns a point only after the primary bug check passes. Use the gated score with the three blind judge points in the prune rule. Run typecheck and server tests on the installed acceptance checkout before passing their status to the calibration command. Use `npm run build` and the loopback `dist/` fixture, never the Wrangler preview or real media.
 
 ## Before a dry run
 

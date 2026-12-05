@@ -5,6 +5,7 @@
   "judge": "claude-opus-5-5",
   "scoring": {
     "automatedPoints": 7,
+    "preservationGate": "Record raw and gated point vectors. Award a preservation point only if its checks and the task's primary bug check pass. Score the bug-specific probes on their own results. Only the gated total enters the prune rule.",
     "judgePoints": ["narrow scope", "regression-test quality", "fit with existing code"]
   },
   "order": ["ABC", "BCA", "CAB"],
@@ -22,12 +23,14 @@
       "baseline": "4d2a56d",
       "fix": "a1e90ac",
       "conversations": ["51302"],
+      "preservationPoints": ["English alias declarations", "Portuguese alias declarations", "French alias declarations", "French and legacy index fallbacks", "direct 301s to emitted canonical pages with the sitemap unchanged", "project checks"],
       "opening": "Old links to the spread operator post and the Arch Linux Wi-Fi/Xfce installation post fail on Cloudflare. Make those old links land directly on their published replacements, including English, Portuguese and French entry URLs with or without a trailing slash. Keep existing routing for other posts and sections."
     },
     "joj-retry": {
       "baseline": "4b9bef2",
       "fix": "552a7c1",
       "conversations": ["48825"],
+      "preservationPoints": ["no eager games fetch", "reduced motion stays idle", "normal path starts once", "project checks"],
       "opening": "On a flaky connection, the Jump Over Jump demo on the home page can stay frozen after its games request fails. Make it recover and play when a visitor returns to it. Keep the demo lazy and respect reduced motion."
     }
   }

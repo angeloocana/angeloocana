@@ -19,9 +19,10 @@ const DIRECT = 'direct 301s to emitted canonical pages'
 const SITEMAP = 'unchanged sitemap'
 const PRIMARY = 'primary redirect'
 
-export const POINTS = [
+export const RAW_POINTS = [
   ...ALIAS_NAMES.map((name) => [name]), [BOUNDARY], [FALLBACKS], [DIRECT, SITEMAP], [PROJECT_TESTS],
 ]
+export const POINTS = RAW_POINTS.map((point) => point.includes(BOUNDARY) ? point : [PRIMARY, ...point])
 export const CRITICAL = [BUILD, PRIMARY]
 export const FEATURES = { 'legacy post redirects': [...ALIAS_NAMES, BOUNDARY, FALLBACKS, DIRECT, SITEMAP, PRIMARY] }
 
