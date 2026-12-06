@@ -68,12 +68,21 @@ describe('review board in a browser', () => {
     if (mediaRoot) rmSync(mediaRoot, { recursive: true, force: true })
   })
 
+  // Pages the navigation cases leave for: a stub, so the cut editor never runs clips.py.
+  let visited: string[] = []
+  const isStub = (path: string) => path.startsWith('/review/cut/') || path.startsWith('/away')
+
   async function open(t: TestContext, errors?: string[]) {
     // Mount the dev router without server.ts, which would wake the publisher. Reject any write
     // that escapes a browser stub, even though the server only sees the temporary media root.
-    let page = await t.serve(await createTestServer((request) =>
-      request.method === 'GET' || request.method === 'HEAD' ? router.fetch(request) : new Response(null, { status: 405 }),
-    ))
+    visited = []
+    let page = await t.serve(await createTestServer((request) => {
+      if (request.method !== 'GET' && request.method !== 'HEAD') return new Response(null, { status: 405 })
+      let path = new URL(request.url).pathname
+      if (!isStub(path)) return router.fetch(request)
+      visited.push(path)
+      return new Response(`<!doctype html><title>${path}</title>`, { headers: { 'Content-Type': 'text/html' } })
+    }))
     if (errors) page.on('pageerror', (error) => errors.push(error.message))
     assert.equal((await page.goto('/review'))?.status(), 200)
     // The board reads and rewrites the setting when its event handlers are installed.
@@ -169,4 +178,181 @@ describe('review board in a browser', () => {
     await choose(cuts, 'To check')
     assert.ok(await retryButton(rejected).isVisible(), 'To check must leave a failed restore available for retry')
   })
+
+  // guardReviewNavigation (review-navigation.ts): a link waits for pending review writes and asks
+  // only when one was not confirmed; reload warns while one is pending.
+  async function holdWrites(page: Page) {
+    // Each POST waits for the test's reply; the returned function hands over the next one as it arrives.
+    let waiting: ((reply: (ok: boolean) => void) => void)[] = []
+    let held: ((ok: boolean) => void)[] = []
+    await page.route('**/review', async (route) => {
+      if (route.request().method() === 'GET') return route.continue()
+      let patch = route.request().postDataJSON()
+      let ok = await new Promise<boolean>((reply) => { let next = waiting.shift(); if (next) next(reply); else held.push(reply) })
+      return ok
+        ? route.fulfill({ json: { ...clips.find((clip) => clip.id === patch.id), ...patch } })
+        : route.fulfill({ status: 500, json: { error: 'Test write failed' } })
+    })
+    return () => new Promise<(ok: boolean) => void>((resolve) => { let reply = held.shift(); if (reply) resolve(reply); else waiting.push(resolve) })
+  }
+  function recordDialogs(page: Page, accept: () => boolean = () => false) {
+    let messages: string[] = []
+    let waiters: [number, () => void][] = []
+    page.on('dialog', (dialog) => {
+      messages.push(dialog.type() === 'beforeunload' ? 'beforeunload' : `${dialog.type()}: ${dialog.message()}`)
+      void (accept() ? dialog.accept() : dialog.dismiss())
+      waiters = waiters.filter(([count, resolve]) => messages.length < count || void resolve())
+    })
+    let seen = (count: number) => new Promise<void>((resolve) => { if (messages.length >= count) resolve(); else waiters.push([count, resolve]) })
+    return { messages, seen }
+  }
+  const star = (page: Page, clip: Clip) => page.locator(`#${clip.id} .rv-star`).click()
+  const saved = (page: Page, clip: Clip) => page.locator(`#${clip.id} .rv-saved`).getByText('Saved', { exact: true }).waitFor({ state: 'attached' })
+  const failed = (page: Page, clip: Clip) => page.locator(`#${clip.id}`).getByText('Could not save: Test write failed', { exact: true }).waitFor({ state: 'attached' })
+  const editCut = (page: Page, clip: Clip) => page.locator(`#${clip.id} a.rv-edit`)
+  const path = (page: Page) => new URL(page.url()).pathname
+  // A task round trip through the page, so the guard's continuation after a reply has run.
+  const settled = (page: Page) => page.evaluate(() => new Promise((resolve) => setTimeout(resolve)))
+  const unconfirmed = 'confirm: Some changes could not be confirmed. Leave this page anyway?'
+
+  it('holds a link until a pending write is confirmed, then leaves without asking', async (t) => {
+    let page = await open(t)
+    let nextWrite = await holdWrites(page)
+    let dialogs = recordDialogs(page)
+    await star(page, river)
+    let reply = await nextWrite()
+    await editCut(page, river).click()
+    await settled(page)
+    assert.equal(path(page), '/review', 'The link waits for the write')
+    reply(true)
+    await page.waitForURL(`**/review/cut/${river.id}`)
+    assert.deepEqual(visited, [`/review/cut/${river.id}`])
+    assert.deepEqual(dialogs.messages, [], 'Neither a confirm nor a beforeunload prompt after a confirmed write')
+  })
+
+  it('asks before leaving after a failed write: dismissing stays, accepting leaves without a second prompt', async (t) => {
+    let page = await open(t)
+    let nextWrite = await holdWrites(page)
+    let answers = [false, true]
+    let dialogs = recordDialogs(page, () => answers.shift()!)
+    await star(page, river)
+    let reply = await nextWrite()
+    await editCut(page, river).click()
+    reply(false)
+    await dialogs.seen(1)
+    await failed(page, river)
+    await settled(page)
+    assert.equal(path(page), '/review', 'Dismissing the confirm stays on the page')
+    assert.deepEqual(visited, [])
+
+    // The failed edit is still pending, so the next click asks again. Accepting it leaves, and the
+    // guard's own navigation adds no beforeunload prompt for that pending edit.
+    await editCut(page, river).click()
+    await page.waitForURL(`**/review/cut/${river.id}`)
+    assert.deepEqual(dialogs.messages, [unconfirmed, unconfirmed])
+  })
+
+  it('leaves modified, middle, new-tab, download, other-origin and same-page clicks to the browser', async (t) => {
+    let page = await open(t)
+    let nextWrite = await holdWrites(page)
+    let dialogs = recordDialogs(page, () => true)
+    let other = page.url().replace('127.0.0.1', 'localhost').replace('/review', '/away/other')
+    await page.evaluate((other) => {
+      let links = { blank: ['/away/blank', 'target', '_blank'], download: ['/away/download', 'download', ''], other: [other], same: [`/review#${'h-tent'}`] }
+      for (let [id, [href, name, value]] of Object.entries(links)) {
+        let link = Object.assign(document.createElement('a'), { id: `t-${id}`, href, textContent: id })
+        if (name) link.setAttribute(name, value)
+        document.querySelector('.rv-head')!.prepend(link)
+      }
+      // Runs after the guard's document listener: did the guard keep the browser from following it?
+      let prevented: boolean[] = []
+      Object.assign(window, { prevented })
+      for (let type of ['click', 'auxclick']) addEventListener(type, (event) => prevented.push(event.defaultPrevented))
+    }, other)
+    const prevented = () => page.evaluate(() => (window as unknown as { prevented: boolean[] }).prevented.splice(0))
+    await star(page, river)
+    await nextWrite()
+    await prevented()
+
+    for (let [name, click] of [
+      ['Cmd/Ctrl click', () => editCut(page, river).click({ modifiers: ['ControlOrMeta'] })],
+      ['middle click', () => editCut(page, river).click({ button: 'middle' })],
+      ['target=_blank', () => page.locator('#t-blank').click()],
+    ] as const) {
+      let [tab] = await Promise.all([page.context().waitForEvent('page'), click()])
+      await tab.waitForLoadState()
+      assert.ok(new URL(tab.url()).pathname.match(/^\/(review\/cut|away)\//), `${name} opens a new tab`)
+      await tab.close()
+      assert.deepEqual(await prevented(), [false], name)
+    }
+    await Promise.all([page.waitForEvent('download'), page.locator('#t-download').click()])
+    assert.deepEqual(await prevented(), [false], 'download')
+    await page.locator('#t-same').click()
+    await page.waitForURL((url) => url.hash === '#h-tent')
+    assert.deepEqual(await prevented(), [false], 'same path and search')
+    assert.equal(path(page), '/review')
+    assert.deepEqual(dialogs.messages, [], 'None of these unload the page')
+
+    // Another origin is a plain navigation: the browser's beforeunload prompt is the only guard.
+    await page.locator('#t-other').click()
+    await page.waitForURL(other)
+    assert.deepEqual(dialogs.messages, ['beforeunload'])
+  })
+
+  it('follows only the last link clicked while writes are pending', async (t) => {
+    let page = await open(t)
+    let nextWrite = await holdWrites(page)
+    let dialogs = recordDialogs(page)
+    await star(page, river)
+    let riverReply = await nextWrite()
+    await editCut(page, river).click()
+    // A second edit is pending when the second link is clicked, so the first click's wait ends first.
+    await star(page, tent)
+    let tentReply = await nextWrite()
+    await editCut(page, tent).click()
+    riverReply(true)
+    await saved(page, river)
+    await settled(page)
+    assert.equal(path(page), '/review', 'The first click is superseded, not followed when its wait ends')
+    assert.deepEqual(dialogs.messages, [], 'Nor asked about')
+    tentReply(true)
+    await page.waitForURL(`**/review/cut/${tent.id}`)
+    assert.deepEqual(visited, [`/review/cut/${tent.id}`])
+    assert.deepEqual(dialogs.messages, [])
+  })
+
+  it('warns on reload only while a write is pending', async (t) => {
+    let page = await open(t)
+    let nextWrite = await holdWrites(page)
+    let dialogs = recordDialogs(page)
+    const reloaded = async () => {
+      await page.reload()
+      await page.waitForFunction((key) => localStorage.getItem(key) !== null, storageKey)
+    }
+    // Chromium shows beforeunload only after a user gesture, so give one in the quiet case too.
+    await filterButton(sourceGroup(page), 'Instagram').click()
+    await reloaded()
+    assert.deepEqual(dialogs.messages, [], 'Nothing pending: reload without a prompt')
+
+    await star(page, river)
+    let reply = await nextWrite()
+    // A cancelled reload never settles in Playwright; the page's own state shows it stayed.
+    await page.evaluate(() => Object.assign(window, { stayed: true }))
+    void page.reload().catch(() => {})
+    await dialogs.seen(1)
+    assert.equal(await page.evaluate(() => 'stayed' in window), true, 'Dismissing the prompt cancels the reload')
+    assert.deepEqual(dialogs.messages, ['beforeunload'])
+    reply(true)
+    await saved(page, river)
+    await star(page, river)
+    let again = await nextWrite()
+    again(true)
+    await saved(page, river)
+    await reloaded()
+    assert.deepEqual(dialogs.messages, ['beforeunload'], 'Confirmed again: reload without a prompt')
+  })
+
+  // Closing a tab is not covered: headless Chromium's page.close({ runBeforeUnload: true }) closed the page
+  // without a beforeunload dialog even with a write pending. Same listener as reload.
+  it.skip('warns on reload again after a back/forward cache restore', 'Playwright Chromium (launched with --disable-back-forward-cache; pageshow.persisted stays false even without it) and WebKit never restore from the back/forward cache')
 })
