@@ -114,6 +114,8 @@ file pauses dispatches here.
 
 - [x] d6461df (#58531) Urgent takedown tests cover legacy recovery, missing or invalid confirmation, unknown and unrejected clips, a busy publish lock, CLI failure and success. The stub records the exact locked command and verifies that refusals never run it. Putting stderr in the 502 response failed the leak test. No production code changed.
 
+- [~] #63049 Review source-file resolution barely tested (security: run on `lead`): `sourceFile()` / `knownPaths()` in `app/content/cuts.ts:175-194` decide which files on the Mac `/review/source` streams (`app/actions/cut-page.tsx:189-199`). Only `app/content/review-intake.test.ts:60-61` covers it (a private upload hidden without its cut id). Untested: a path not in the index, drafts or recipes → undefined (even if the file exists); `ig:` paths join under the configured export's `media/`, and an `ig:../..` path or one escaping `media/` is refused even if it were indexed; an absolute path is only served if indexed; a missing `instagram_export` → undefined; a private item stays hidden from a different cut id; draft/recipe paths only count when they are strings. If any case resolves outside the media folder or export `media/`, fix minimally (e.g. resolve and require the result under the root) and say so. Python's `source()` (`scripts/clips/clips.py:77-82`) mirrors it; keep both consistent. Temp media root only. Small.
+
 ## Needs Ângelo
 
 - Two short Shopify engineering stories for the site: only Ângelo has the facts.
