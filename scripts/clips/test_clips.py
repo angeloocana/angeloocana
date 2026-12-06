@@ -121,6 +121,20 @@ class ClipPieceTest(unittest.TestCase):
         photo = ['img', 'still.jpg', 0.25, 0.4, 1]
         self.assertEqual(joined([first, photo, photo, next_piece]), [first, photo, photo, next_piece])
 
+    def test_source_stays_inside_the_media_folder_and_the_export_media(self):
+        media = Path(self.clips.MEDIA)
+        config = media / 'index' / 'config.json'
+        config.write_text(json.dumps({'instagram_export': str(media.parent / 'export')}), encoding='utf-8')
+        self.assertEqual(self.clips.source('ig:reels/x.mp4'), str(media.parent / 'export' / 'media' / 'reels' / 'x.mp4'))
+        self.assertEqual(self.clips.source('phone.mp4'), str(media / 'phone.mp4'))
+        self.assertEqual(self.clips.source('/elsewhere.mp4'), '/elsewhere.mp4')
+        for path in ('ig:../../secret', 'ig:reels/../../../secret', '../outside.mp4', 'sub/../../outside.mp4'):
+            with self.subTest(path=path), self.assertRaises(ValueError):
+                self.clips.source(path)
+        config.write_text('{}', encoding='utf-8')
+        with self.assertRaises(ValueError):
+            self.clips.source('ig:reels/x.mp4')
+
 
 class ClipRenderTest(unittest.TestCase):
     def test_short_clip_and_failed_poster_keeps_previous_pair(self):

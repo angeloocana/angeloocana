@@ -8,7 +8,7 @@ import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { isAbsolute, join } from 'node:path'
+import { isAbsolute, join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { MEDIA_DIR } from './media-dir.ts'
@@ -175,7 +175,9 @@ export function loadSources(privateClipId?: string, mediaRoot = MEDIA_DIR): Sour
 function knownPaths(forCut?: { id?: string }): Set<string> {
   let items = loadItems()
   let paths = new Set(items.map((it) => it.path))
-  for (let pieces of [...Object.values(recipes()), ...Object.values(loadDrafts())]) for (let p of pieces) paths.add(String(p[1]))
+  for (let pieces of [...Object.values(recipes()), ...Object.values(loadDrafts())]) {
+    for (let p of pieces) if (typeof p[1] === 'string') paths.add(p[1])
+  }
   if (forCut) {
     for (let it of items) if (it.privateFor !== undefined && it.privateFor !== forCut.id) paths.delete(it.path)
   }
@@ -188,9 +190,15 @@ export function sourceFile(path: string, privateClipId?: string): string | undef
   if (path.startsWith('ig:')) {
     let exported = readJson<{ instagram_export?: string }>(join(INDEX, 'config.json'), {}).instagram_export
     if (!exported) return undefined
-    return join(exported.replace(/^~(?=\/)/, homedir()), 'media', path.slice(3))
+    return inside(join(exported.replace(/^~(?=\/)/, homedir()), 'media'), path.slice(3))
   }
-  return isAbsolute(path) ? path : join(MEDIA_DIR, path)
+  return isAbsolute(path) ? path : inside(MEDIA_DIR, path)
+}
+
+/** `path` under `root`, or undefined when it climbs out. */
+function inside(root: string, path: string): string | undefined {
+  let file = resolve(root, path)
+  return file.startsWith(resolve(root) + sep) ? file : undefined
 }
 
 /** Check pieces sent by the editor. Returns the clean pieces, or what is wrong with them. */

@@ -77,9 +77,19 @@ def config():
 def source(path):
     """Index paths are 'ig:reels/…' (inside the Instagram export) or relative to the media folder."""
     if path.startswith('ig:'):
-        export = os.path.expanduser(config().get('instagram_export', ''))
-        return os.path.join(export, 'media', path[3:])
-    return path if os.path.isabs(path) else os.path.join(MEDIA, path)
+        export = config().get('instagram_export')
+        if not export:
+            raise ValueError(f'no instagram_export for {path}')
+        return inside(os.path.join(os.path.expanduser(export), 'media'), path[3:])
+    return path if os.path.isabs(path) else inside(MEDIA, path)
+
+
+def inside(root, path):
+    """`path` under `root`; refuses one that climbs out."""
+    file = os.path.abspath(os.path.join(root, path))
+    if not file.startswith(os.path.abspath(root) + os.sep):
+        raise ValueError(f'{path} is outside {root}')
+    return file
 
 
 def items_path():
