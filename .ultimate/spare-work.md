@@ -116,6 +116,8 @@ file pauses dispatches here.
 
 - [x] ed112e0 (#63049, hole found and fixed) Review source files (security, `lead`): an indexed `ig:../../secret`, `ig:reels/../../../secret`, `../outside.mp4` or `sub/../../outside.mp4` resolved outside the export's `media/` or the media folder, and a `null` or numeric recipe/draft entry became the known path `"null"`/`"7"`. `sourceFile()` and `clips.py` `source()` now resolve the path and refuse anything outside its root, and only string pieces count. `app/content/cuts-source.test.ts` (7 cases) and a Python test cover unindexed files on disk, `ig:` under the export, escapes, indexed-only absolute paths, no export, private items and non-string entries. Removing the `knownPaths` gate fails 5 tests. The real index (530 paths) has no escapes and no non-string entries.
 
+- [x] f6da7c7 (#63284) Cut editor moments: `app/content/cuts-moments.test.ts` (7 cases) stubs `clips.py` through `PYTHON`. A fresh json makes no call; a missing or stale json makes exactly one call for two requests at the same time, and none after; a failed run or a python that cannot start returns nothing and the next request retries; the sheet URL gets `?v=` from the jpg's mtime in base 36, plus `&cut=` only for a private source; bad ids (`../v1`, `v1x`, `x1`, unindexed) and another cut's private source never run it. Dropping the `finding.has` guard fails 3 tests. No bug found; no production code changed.
+
 ## Needs Ângelo
 
 - Two short Shopify engineering stories for the site: only Ângelo has the facts.
