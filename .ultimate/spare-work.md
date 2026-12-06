@@ -118,6 +118,8 @@ file pauses dispatches here.
 
 - [x] f6da7c7 (#63284) Cut editor moments: `app/content/cuts-moments.test.ts` (7 cases) stubs `clips.py` through `PYTHON`. A fresh json makes no call; a missing or stale json makes exactly one call for two requests at the same time, and none after; a failed run or a python that cannot start returns nothing and the next request retries; the sheet URL gets `?v=` from the jpg's mtime in base 36, plus `&cut=` only for a private source; bad ids (`../v1`, `v1x`, `x1`, unindexed) and another cut's private source never run it. Dropping the `finding.has` guard fails 3 tests. No bug found; no production code changed.
 
+- [x] a28b6ca (#63471) Review navigation guard: six browser cases in `app/review.test.e2e.ts`. A held write keeps an edit-cut link waiting, and once confirmed it leaves with neither `confirm` nor `beforeunload`. A failed write asks "Some changes could not be confirmed…": dismissing stays, accepting leaves with no second prompt. Cmd/Ctrl, middle, `target=_blank`, `download` and same-page clicks go to the browser without `preventDefault`, and an other-origin link gets only the browser's `beforeunload`. A second click while waiting supersedes the first. Reload warns only while a write is pending. The bfcache case is a named skip: Playwright's Chromium (`--disable-back-forward-cache`, and `persisted` stays false even without it) and WebKit never restore from it. Tab close is untested: headless `page.close({ runBeforeUnload: true })` closed without a dialog. Dropping `current !== attempt` fails the supersede case; dropping the `leaving` reset fails the accept case. No bug found; no production code changed.
+
 ## Needs Ângelo
 
 - Two short Shopify engineering stories for the site: only Ângelo has the facts.
