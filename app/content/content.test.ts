@@ -31,6 +31,34 @@ it('keeps the same career ids in the same order in Portuguese', () => {
   assert.deepEqual(careerFor('pt').map((job) => job.id), CAREER.map((job) => job.id))
 })
 
+it('translates every career job into Portuguese', () => {
+  let pt = careerFor('pt')
+  for (let [index, job] of CAREER.entries()) {
+    let words = job.pt
+    assert.ok(words, `${job.id}.pt is missing`)
+    for (let field of ['chapter', 'role', 'built'] as const) {
+      if (job[field]?.trim()) assert.ok(words[field]?.trim(), `${job.id}.pt.${field} must not be blank`)
+    }
+
+    let highlights = job.highlights ?? []
+    assert.equal(words.highlights?.length ?? 0, highlights.length, `${job.id}.pt.highlights must match the English count`)
+    words.highlights?.forEach(({ title, body, url }, i) => {
+      let path = `${job.id}.pt.highlights[${i}]`
+      assert.ok(title.trim(), `${path}.title must not be blank`)
+      assert.ok(body.trim(), `${path}.body must not be blank`)
+      let en = highlights[i]?.url
+      let localized = en?.replace(/^https:\/\/help\.shopify\.com\/en\//, 'https://help.shopify.com/pt-BR/')
+      assert.ok(url === en || url === localized, `${path}.url must match English or its pt-BR help page: ${url}`)
+    })
+
+    // Without pt.place, only a bare "City, Country" translates, through careerFor's country names.
+    if (job.place && !words.place) {
+      assert.match(job.place, /^[^,·]+, [^,·]+$/, `${job.id}.pt.place is needed for "${job.place}"`)
+      assert.notEqual(pt[index]?.place, job.place, `${job.id}.place has no Portuguese country name; add pt.place`)
+    }
+  }
+})
+
 for (let [row, cardsFor] of [['projects', projectsFor], ['learning', learningFor]] as const) {
   it(`uses HTTPS links and keeps Portuguese item links aligned in ${row}`, () => {
     for (let card of cardsFor('en')) {
