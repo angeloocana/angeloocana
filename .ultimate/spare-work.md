@@ -122,6 +122,8 @@ file pauses dispatches here.
 
 - [x] 1afd4ab (#63903) Portuguese career test: `app/content/content.test.ts` checks every job has a `pt` block with non-blank `chapter`, `role` and `built` wherever English has them, the same highlight count with non-blank titles and bodies, highlight URLs equal to English or its `help.shopify.com/pt-BR/` form, and a `pt.place` unless the place is a bare "City, Country" that `careerFor` translates. Current data passes. Deleting a `pt.role`, a pt highlight, changing a pt-BR URL or a needed `pt.place` each fails it. No copy changed.
 
+- [~] #64117 Post loading rules untested: `app/content/posts.ts` has tests for `plain()` and lookups only (`posts.test.ts:11-48`). Untested: `frontMatter` (`:37-44`): quoted and unquoted `title`, a full ISO `date` cut to `YYYY-MM-DD`, `youtubeId` absent → undefined, a `tags:` list with quotes; a file with CRLF line endings parses the same (`:91`); `renderBody` (`:71-84`) shifts headings so the body never has an `<h1>` and keeps relative depth (a post starting at `#`, one at `###`, a jump `#`→`###` and back, capped at h6); YouTube `0.jpg` thumbnails get `loading=lazy width=480 height=360` and other images don't (`:62-69`); `load()` (`:86-110`) maps `blog/x/y.en.md`→`/en/blog/x/y/`, `.pt.md`→`/pt/…`, `Tutoriais/X.md`→`/Tutoriais/X/` (pt), the excerpt cuts at 170 chars on a word boundary with `…`, and minutes is ≥1 at 220 wpm. Export the pure helpers if needed (no behaviour change) and test them with inline strings; add one invariant over the real 46 posts (non-blank title, valid date, no `<h1>` in html). Small.
+
 ## Needs Ângelo
 
 - Two short Shopify engineering stories for the site: only Ângelo has the facts.
