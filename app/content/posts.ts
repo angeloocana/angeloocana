@@ -34,7 +34,7 @@ function files(dir: string): string[] {
 }
 
 /** A tiny front-matter reader for the fields the old posts use. */
-function frontMatter(text: string) {
+export function frontMatter(text: string) {
   let match = text.match(/^---\n([\s\S]*?)\n---\n?/)
   let head = match?.[1] ?? ''
   let field = (name: string) => head.match(new RegExp(`^${name}:\\s*(.*)$`, 'm'))?.[1].trim().replace(/^['"]|['"]$/g, '') ?? ''
@@ -68,7 +68,8 @@ postRenderer.image = function (image) {
     : html
 }
 
-function renderBody(body: string) {
+/** Post Markdown to HTML, its headings shifted below the page's H1. */
+export function renderBody(body: string) {
   let headings: number[] = []
   return marked.parse(body, {
     async: false,
@@ -83,28 +84,30 @@ function renderBody(body: string) {
   })
 }
 
+/** One post from its path under content/posts and its file contents. */
+export function postFrom(rel: string, source: string): Post {
+  let lang: Lang = /\.en\.md$/.test(rel) ? 'en' : 'pt'
+  let key = rel.replace(/\.(en|pt)?\.?md$/, '').replace(/\.$/, '')
+  let url = rel.startsWith('Tutoriais/') ? `/${key}/` : `/${lang}/${key}/`
+  let { body, date, tags, title, youtubeId } = frontMatter(source.replace(/\r\n?/g, '\n'))
+  let text = plain(body)
+  let words = text.split(' ').length
+  return {
+    key,
+    lang,
+    url,
+    title,
+    date,
+    tags,
+    youtubeId,
+    excerpt: text.length > 170 ? `${text.slice(0, 170).replace(/\s+\S*$/, '')}…` : text,
+    minutes: Math.max(1, Math.round(words / 220)),
+    html: renderBody(body),
+  }
+}
+
 function load(): Post[] {
-  return files(ROOT).map((file) => {
-    let rel = relative(ROOT, file).replace(/\\/g, '/')
-    let lang: Lang = /\.en\.md$/.test(rel) ? 'en' : 'pt'
-    let key = rel.replace(/\.(en|pt)?\.?md$/, '').replace(/\.$/, '')
-    let url = rel.startsWith('Tutoriais/') ? `/${key}/` : `/${lang}/${key}/`
-    let { body, date, tags, title, youtubeId } = frontMatter(readFileSync(file, 'utf8').replace(/\r\n?/g, '\n'))
-    let text = plain(body)
-    let words = text.split(' ').length
-    return {
-      key,
-      lang,
-      url,
-      title,
-      date,
-      tags,
-      youtubeId,
-      excerpt: text.length > 170 ? `${text.slice(0, 170).replace(/\s+\S*$/, '')}…` : text,
-      minutes: Math.max(1, Math.round(words / 220)),
-      html: renderBody(body),
-    }
-  })
+  return files(ROOT).map((file) => postFrom(relative(ROOT, file).replace(/\\/g, '/'), readFileSync(file, 'utf8')))
 }
 
 // Posts are read once per server start; `npm run dev` restarts when they change.
