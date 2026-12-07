@@ -122,6 +122,8 @@ file pauses dispatches here.
 
 - [x] 1afd4ab (#63903) Portuguese career test: `app/content/content.test.ts` checks every job has a `pt` block with non-blank `chapter`, `role` and `built` wherever English has them, the same highlight count with non-blank titles and bodies, highlight URLs equal to English or its `help.shopify.com/pt-BR/` form, and a `pt.place` unless the place is a bare "City, Country" that `careerFor` translates. Current data passes. Deleting a `pt.role`, a pt highlight, changing a pt-BR URL or a needed `pt.place` each fails it. No copy changed.
 
+- [x] b923e74 (#64117) Post parsing tests: `frontMatter`, `renderBody` and a per-file `postFrom()` (factored out of `load()`) are exported. Nine new cases in `app/content/posts.test.ts` cover quoted and unquoted fields, ISO dates cut to `YYYY-MM-DD`, quoted and unquoted tags, no front matter, CRLF, the heading shift (start at `#` or `###`, a jump and back, the h6 cap), YouTube thumbnail sizing, legacy URLs, the 170-character excerpt and reading time. One invariant checks that all 46 real posts have a title, a date and no `<h1`. Dropping the heading shift fails two tests. The built `dist/en/blog` and `dist/pt/blog` are byte-identical to master. No behaviour change.
+
 ## Needs Ângelo
 
 - Two short Shopify engineering stories for the site: only Ângelo has the facts.
