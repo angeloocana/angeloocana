@@ -124,6 +124,8 @@ file pauses dispatches here.
 
 - [x] b923e74 (#64117) Post parsing tests: `frontMatter`, `renderBody` and a per-file `postFrom()` (factored out of `load()`) are exported. Nine new cases in `app/content/posts.test.ts` cover quoted and unquoted fields, ISO dates cut to `YYYY-MM-DD`, quoted and unquoted tags, no front matter, CRLF, the heading shift (start at `#` or `###`, a jump and back, the h6 cap), YouTube thumbnail sizing, legacy URLs, the 170-character excerpt and reading time. One invariant checks that all 46 real posts have a title, a date and no `<h1`. Dropping the heading shift fails two tests. The built `dist/en/blog` and `dist/pt/blog` are byte-identical to master. No behaviour change.
 
+- [~] #64347 Gatsby cleanup worker never exercised: `public/sw.js` (14 lines) must free returning visitors from the old Gatsby offline cache (kept until 2027, AGENTS.md). `scripts/build.test.e2e.ts:106-109` only greps for `registration.unregister(`. Untested in a browser: a page controlled by an old service worker at `/sw.js` that serves stale cached HTML, after the server starts serving the new `sw.js`, gets the update, deletes every cache (`caches.keys()` empty), unregisters (`getRegistrations()` empty) and reloads open tabs so they show the new page (`:4-13`); `/offline-plugin-app-shell-fallback/` serves the current home page. Add a Chromium case in `app/edge.test.e2e.ts` (or a new file) with a local server that first serves a fake caching worker, then the built `dist/sw.js`. No behaviour change unless a case exposes a bug. Small.
+
 ## Needs Ângelo
 
 - Two short Shopify engineering stories for the site: only Ângelo has the facts.
