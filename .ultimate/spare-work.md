@@ -124,6 +124,8 @@ file pauses dispatches here.
 
 - [x] b923e74 (#64117) Post parsing tests: `frontMatter`, `renderBody` and a per-file `postFrom()` (factored out of `load()`) are exported. Nine new cases in `app/content/posts.test.ts` cover quoted and unquoted fields, ISO dates cut to `YYYY-MM-DD`, quoted and unquoted tags, no front matter, CRLF, the heading shift (start at `#` or `###`, a jump and back, the h6 cap), YouTube thumbnail sizing, legacy URLs, the 170-character excerpt and reading time. One invariant checks that all 46 real posts have a title, a date and no `<h1`. Dropping the heading shift fails two tests. The built `dist/en/blog` and `dist/pt/blog` are byte-identical to master. No behaviour change.
 
+- [x] 23c0267 (#64347, no bug found) Gatsby cleanup worker in a browser: `app/sw-cleanup.test.e2e.ts` serves a fake gatsby-plugin-offline worker at `/sw.js` that caches `/` as `OLD GATSBY PAGE` and answers navigations from it; after a reload the page shows it and the cache exists. With `/sw.js` swapped for the built worker (`serveDist` takes per-path overrides), `registration.update()` makes the tab reload on its own onto the live home page, with no caches, no registrations and no controller. `/offline-plugin-app-shell-fallback/` answers 200 with the home page. Dropping the `caches.delete` loop fails the test. No production code changed.
+
 ## Needs Ângelo
 
 - Two short Shopify engineering stories for the site: only Ângelo has the facts.
