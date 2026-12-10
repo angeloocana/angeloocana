@@ -11,11 +11,17 @@ const TYPES: Record<string, string> = {
 
 // Serve files with the CSP Cloudflare receives, not a permissive test-only policy. A miss gets 404.html
 // (wrangler.jsonc's not_found_handling) with the headers of the requested path, as _headers applies them.
-export async function serveDist() {
+// A path in `overrides` answers with that body instead of the file, so a test can swap one between requests.
+export async function serveDist(overrides = new Map<string, string>()) {
   let headers = await readFile(join(DIST, '_headers'), 'utf8')
   let policies = [...headers.matchAll(/^(\S+)\n  Content-Security-Policy: (.+)$/gm)]
   let server = createServer(async (req, res) => {
     let path = decodeURIComponent(new URL(req.url ?? '/', 'http://x').pathname)
+    let override = overrides.get(path)
+    if (override !== undefined) {
+      res.writeHead(200, { 'Content-Type': TYPES[extname(path)] ?? 'application/octet-stream' })
+      return res.end(override)
+    }
     let file = join(DIST, path)
     let status = 200
     try {
