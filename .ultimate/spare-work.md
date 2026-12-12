@@ -132,6 +132,8 @@ file pauses dispatches here.
 
 - [x] e3b6202 (#65072) Manual `clips.py cut` tests cover missing category or captions, private intake refusal, phone and Instagram registration, recipes, MP4 and poster promotion, and recuts that keep review fields without new captions. Autopublish writes the private queue, while manual mode writes the temporary catalogue. Skipping the locked reload dropped a concurrent star edit and failed the regression. No production code changed.
 
+- [~] #65289 clips.py command contract untested: the web actions run `clips.py` as a subprocess and read only its exit code. `rebuildClip()` (`app/content/cuts.ts:254-258`) maps exit 3 to "stale" (HTTP 409) and anything else non-zero to "failed"; `clips.py`'s `__main__` (`scripts/clips/clips.py:666-675`) exits 3 on `StaleCut` and prints the usage for an unknown command. No test runs `clips.py` as a process. Also untested: `moments all` (`:574-588`) skips items whose moments are already at `MOMENTS_VERSION`, redoes them with `force`, and keeps going after one unreadable video (prints `failed`, exit 0). Add Python tests that run `python3 -I clips.py <cmd>` as a subprocess in a temp media root: unknown or missing command → non-zero with the usage text; a `rebuild-expected` with stale stdin → exit 3 and no private input echoed on stdout/stderr; `moments all` skip/force/continue. Small; `sol` is fine.
+
 ## Needs Ângelo
 
 - Two short Shopify engineering stories for the site: only Ângelo has the facts.
