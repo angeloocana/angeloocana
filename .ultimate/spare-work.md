@@ -132,6 +132,8 @@ file pauses dispatches here.
 
 - [x] e3b6202 (#65072) Manual `clips.py cut` tests cover missing category or captions, private intake refusal, phone and Instagram registration, recipes, MP4 and poster promotion, and recuts that keep review fields without new captions. Autopublish writes the private queue, while manual mode writes the temporary catalogue. Skipping the locked reload dropped a concurrent star edit and failed the regression. No production code changed.
 
+- [x] 64c5e05 (#65289) Clip subprocess tests cover usage, exit 3 without echoing stale inputs, exit 0 with a real 0.2 s render, and `moments all` cache skipping, continuation after an unreadable file, and forced refresh. `python3 -I` could not import the bundled `review_io`; the isolated CLI now uses its own script directory for that import. Changing the stale exit to 1 failed the new test.
+
 ## Needs Ângelo
 
 - Two short Shopify engineering stories for the site: only Ângelo has the facts.
