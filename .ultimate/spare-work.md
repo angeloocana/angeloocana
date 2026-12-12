@@ -130,6 +130,8 @@ file pauses dispatches here.
 
 - [x] c7e86e8 (#64828) Recipe matching tests use a real `render_clip()` cut and synthetic FFmpeg sources. The match starts at 5.0 s with a 0.39 error. A near hint searches only its 7.5 s window; a far hint falls back to the whole source. `find_recipes()` skips the unrelated source (109.8 error), preserves the existing recipe, and writes the new one under the review lock in a temporary media root. Removing the fallback made the far hint return 9.0 s and fail the test. No production code changed.
 
+- [~] #65072 First-time `clips.py cut` untested: `cut()` in `scripts/clips/clips.py:182-208` is the manual command that turns a source moment into a new clip and registers it. No Python test calls it (`build` and `rebuild` are covered). Untested: a new clip without category and both captions exits before rendering (`:189-196`); a new clip registers with `star 0`, `score 3`, `rejected False`, `source` `instagram` (with `igKind` from the item's source) or `phone` (`:201-206`), records a recipe `[['vid', path, start, length, 0.5]]` (`:197`, `:207`), and promotes the mp4/jpg pair; re-cutting an existing clip keeps its review fields untouched and doesn't need captions; a review edit made while ffmpeg runs (e.g. star changed) survives because clips are reloaded under the lock (`:199`); a private intake item refuses (`:185-186`); with `REVIEW_AUTOPUBLISH=1` it writes the private queue, not `app/content/clips.json`. Temp media root and temp clips.json copy; synthetic FFmpeg source. Small; `sol` is fine.
+
 ## Needs Ângelo
 
 - Two short Shopify engineering stories for the site: only Ângelo has the facts.
