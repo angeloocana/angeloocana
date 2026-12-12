@@ -12,6 +12,8 @@ from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 from unittest.mock import patch
 
+from PIL import Image
+
 from review_io import review_lock
 
 
@@ -134,6 +136,77 @@ class ClipPieceTest(unittest.TestCase):
         config.write_text('{}', encoding='utf-8')
         with self.assertRaises(ValueError):
             self.clips.source('ig:reels/x.mp4')
+
+
+class ClipMomentsTest(unittest.TestCase):
+    fps = 6
+
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.clips = load_clip_tools(self.root)
+
+    def register(self, vid, dur):
+        item = {'id': vid, 'path': f'{vid}.mp4', 'dur': dur}
+        (self.root / 'index' / 'items.json').write_text(json.dumps([item]), encoding='utf-8')
+        return self.clips.items()[vid]
+
+    def video(self, vid, *shots):
+        item = self.register(vid, sum(dur for _, dur in shots))
+        inputs = []
+        for color, dur in shots:
+            inputs.extend(['-f', 'lavfi', '-i', f'color=c={color}:s=32x64:r={self.fps}:d={dur}'])
+        self.clips.ffmpeg(*inputs, '-filter_complex', f'concat=n={len(shots)}:v=1:a=0',
+                          '-c:v', 'libx264', '-pix_fmt', 'yuv420p', str(self.root / item['path']))
+        return item
+
+    def assert_shot_starts(self, moments, expected):
+        starts = [m['s'] for m in moments if m['shot']]
+        self.assertEqual(len(starts), len(expected), f'Shot starts: {starts}')
+        for start, cut in zip(starts, expected):
+            self.assertAlmostEqual(start, cut, delta=1 / self.fps)
+
+    def test_hard_cuts_partition_video_and_write_moments_and_sheet(self):
+        # The last shot spans enough moments for the sheet to wrap to a second row.
+        item = self.video('v900', ('red', 3), ('blue', 4), ('yellow', 20))
+        self.clips.find_moments(item)
+
+        output = self.root / 'work' / 'moments'
+        self.assertEqual({p.name for p in output.iterdir()}, {'v900.json', 'v900.jpg'})
+        self.assertFalse((self.root / 'media').exists())
+        data = json.loads((output / 'v900.json').read_bytes())
+        self.assertEqual((data['version'], data['id'], data['dur']),
+                         (self.clips.MOMENTS_VERSION, item['id'], item['dur']))
+        moments = data['moments']
+        self.assert_shot_starts(moments, [0, 3, 7])
+        self.assertEqual([m['s'] for m in moments], [0, *(m['e'] for m in moments[:-1])])
+        self.assertEqual(moments[-1]['e'], item['dur'])
+        # Cuts can leave shorter pieces where a shot must divide into equal moments.
+        lengths = [round(m['e'] - m['s'], 2) for m in moments]
+        self.assertTrue(all(abs(d - 2.5) <= 0.6 for d in lengths), f'Moment lengths: {lengths}')
+
+        w, h, cols = data['w'], data['h'], data['cols']
+        self.assertEqual(h, 2 * w)  # The thumbnail keeps the source aspect ratio.
+        self.assertEqual(cols, 10)  # The cut editor lays out the sheet in ten columns.
+        rows = (len(moments) + cols - 1) // cols
+        self.assertGreater(rows, 1)
+        with Image.open(output / 'v900.jpg') as sheet:
+            self.assertEqual(sheet.format, 'JPEG')
+            self.assertEqual(sheet.size, (cols * w, rows * h))
+
+    def test_short_flash_joins_preceding_shot(self):
+        item = self.video('v901', ('red', 3), ('white', 0.5), ('blue', 3))
+        moments = self.clips.find_moments(item)['moments']
+        self.assert_shot_starts(moments, [0, 3.5])
+        before, after = next((prev, m) for prev, m in zip(moments, moments[1:]) if m['shot'])
+        self.assertLess(before['s'], 3.0)
+        self.assertEqual(before['e'], after['s'])
+
+    def test_source_without_video_frames_raises_without_writing_moments(self):
+        item = self.register('v902', 0.2)
+        self.clips.ffmpeg('-f', 'lavfi', '-i', 'anullsrc=r=8000', '-t', '0.2', str(self.root / item['path']))
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.clips.find_moments(item)
+        self.assertFalse((self.root / 'work').exists())
 
 
 class ClipRenderTest(unittest.TestCase):
