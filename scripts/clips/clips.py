@@ -34,6 +34,9 @@ from contextlib import contextmanager
 
 # Keep the CLI from creating an untracked __pycache__ in the checkout.
 sys.dont_write_bytecode = True
+if __name__ == '__main__' and sys.flags.isolated:
+    # Python -I omits the script directory, where the bundled review_io lives.
+    sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 from review_io import promote_clip, review_lock, write_json_atomic
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
