@@ -94,6 +94,117 @@ class ClipLinkTest(unittest.TestCase):
         self.assertEqual(queue['clips'], list(clips.values()))
 
 
+class ClipCutTest(unittest.TestCase):
+    def fixtures(self, *, autopublish=False, source='Phone', **fields):
+        self.root = root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.clips = load_clip_tools(root, autopublish=autopublish)
+        self.public = root / 'app' / 'content' / 'clips.json'
+        self.public.parent.mkdir(parents=True)
+        self.before = b'[]\n'
+        self.public.write_bytes(self.before)
+        self.enterContext(patch.multiple(self.clips, REPO=str(root), CLIPS_JSON=str(self.public)))
+        self.item = {'id': 'v900', 'src': 'source.mp4', 'path': 'source.mp4', 'source': source, **fields}
+        self.cid = self.clips.clip_id(self.item)
+        (root / 'index' / 'items.json').write_text(json.dumps([self.item]), encoding='utf-8')
+
+    def video(self):
+        self.clips.ffmpeg('-f', 'lavfi', '-i', 'color=blue:s=36x64:r=30:d=1',
+                          '-c:v', 'libx264', str(self.root / self.item['path']))
+
+    def assert_no_cut(self):
+        self.assertEqual(self.public.read_bytes(), self.before)
+        for path in (self.clips.OUT, self.clips.RECIPES, self.clips.REVIEW_QUEUE):
+            self.assertFalse(Path(path).exists(), path)
+
+    def test_new_cut_requires_category_and_each_caption_before_rendering(self):
+        self.fixtures()
+        for missing in ('cat', 'en', 'pt'):
+            args = {'cat': 'ice', 'en': 'Cold swim', 'pt': 'Banho gelado'}
+            del args[missing]
+            with self.subTest(missing=missing), patch.object(self.clips, 'render_clip') as render:
+                with self.assertRaisesRegex(SystemExit, 'pass a category and EN and PT captions'):
+                    self.clips.cut('v900', '0.25', **args)
+                render.assert_not_called()
+                self.assert_no_cut()
+
+    def test_private_intake_refuses_before_rendering(self):
+        self.fixtures(privateFor='c12345678')
+        with patch.object(self.clips, 'render_clip') as render:
+            with self.assertRaisesRegex(self.clips.StaleCut, 'must be previewed and approved'):
+                self.clips.cut('v900', '0.25', 'ice', 'Cold swim', 'Banho gelado')
+        render.assert_not_called()
+        self.assert_no_cut()
+
+    def test_new_cut_registers_and_promotes_in_manual_and_autopublish_modes(self):
+        for autopublish, source in ((False, 'Phone'), (True, 'Instagram · reel')):
+            with self.subTest(autopublish=autopublish):
+                self.fixtures(autopublish=autopublish, source=source)
+                self.video()
+                queue = Path(self.clips.REVIEW_QUEUE)
+                if autopublish:
+                    # The first queue revision reads its base from HEAD. Give it a synthetic checkout.
+                    git = ['git', '-C', str(self.root)]
+                    subprocess.run([*git, 'init', '-q', '--template='], check=True)
+                    subprocess.run([*git, 'add', '--force', 'app/content/clips.json'], check=True)
+                    subprocess.run([*git, '-c', 'user.name=Clip test', '-c', 'user.email=clips@example.test',
+                                    '-c', 'core.hooksPath=/dev/null', '-c', 'commit.gpgSign=false',
+                                    'commit', '-qm', 'Synthetic catalogue'], check=True)
+
+                self.clips.cut('v900', '0.25', 'ice', 'Cold swim', 'Banho gelado', length='0.25')
+
+                expected = {'id': self.cid, 'cat': 'ice', 'label': {'en': 'Cold swim', 'pt': 'Banho gelado'},
+                            'star': 0, 'score': 3, 'rejected': False, 'source': 'phone'}
+                if autopublish:
+                    expected.update(source='instagram', igKind='reel')
+                    self.assertEqual(self.public.read_bytes(), self.before)
+                    queued = json.loads(queue.read_bytes())
+                    self.assertEqual(queued['base'], [])
+                    registered = queued['clips']
+                else:
+                    self.assertFalse(queue.exists())
+                    registered = json.loads(self.public.read_bytes())
+                self.assertEqual(registered, [expected])
+                self.assertIs(registered[0]['rejected'], False)
+                self.assertEqual(json.loads(Path(self.clips.RECIPES).read_bytes()),
+                                 {'clips': {self.cid: [['vid', 'source.mp4', 0.25, 0.25, 0.5]]}})
+                for ext in ('mp4', 'jpg'):
+                    self.assertGreater((Path(self.clips.OUT) / f'{self.cid}.{ext}').stat().st_size, 0)
+
+    def test_recut_without_captions_keeps_review_fields(self):
+        self.fixtures()
+        self.video()
+        before = json.dumps([{'id': self.cid, 'cat': 'ice', 'label': {'en': 'Cold swim', 'pt': 'Banho gelado'},
+                              'star': 1, 'score': 5, 'rejected': True, 'source': 'phone'}]).encode()
+        self.public.write_bytes(before)
+        self.clips.save_recipe(self.cid, [['vid', 'source.mp4', 0.0, 0.25, 0.5]])
+
+        self.clips.cut('v900', '0.5', length='0.25')
+
+        self.assertEqual(self.public.read_bytes(), before)
+        self.assertEqual(self.clips.recipes()[self.cid], [['vid', 'source.mp4', 0.5, 0.25, 0.5]])
+
+    def test_new_cut_preserves_a_review_edit_during_render(self):
+        self.fixtures()
+        self.video()
+        existing = {'id': 'c12345678', 'star': 0}
+        self.clips.write_json_atomic(self.public, [existing])
+        render = self.clips.render_clip
+
+        @contextmanager
+        def interleave(pieces):
+            with render(pieces) as staged:
+                # A separate review write lands before this cut takes the lock to promote its render.
+                with review_lock(self.root):
+                    self.clips.write_json_atomic(self.public, [{**existing, 'star': 1}])
+                yield staged
+
+        with patch.object(self.clips, 'render_clip', interleave):
+            self.clips.cut('v900', '0.25', 'ice', 'Cold swim', 'Banho gelado', length='0.25')
+
+        self.assertEqual({c['id']: c['star'] for c in json.loads(self.public.read_bytes())},
+                         {existing['id']: 1, self.cid: 0})
+
+
 class ClipPieceTest(unittest.TestCase):
     def setUp(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
