@@ -1,17 +1,20 @@
 """Synthetic clip regressions (python3 -B -m unittest discover -s scripts/clips)."""
+import fcntl
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
 import unittest
 import warnings
-from contextlib import contextmanager
+from contextlib import contextmanager, redirect_stdout
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 from unittest.mock import patch
 
+import numpy as np
 from PIL import Image
 
 from review_io import review_lock
@@ -207,6 +210,77 @@ class ClipMomentsTest(unittest.TestCase):
         with self.assertRaises(subprocess.CalledProcessError):
             self.clips.find_moments(item)
         self.assertFalse((self.root / 'work').exists())
+
+
+class ClipRecipeTest(unittest.TestCase):
+    start = 5.0
+    length = 2.0
+    fps = 30
+
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.clips = load_clip_tools(self.root)
+        self.item = self.video('v900', 'testsrc2')
+        self.src = self.clips.source(self.item['path'])
+        self.clip = self.clip_path(self.item)
+        with self.clips.render_clip([['vid', self.item['path'], self.start, self.length, 0.5]]) as (mp4, _):
+            Path(mp4).rename(self.clip)
+
+    def video(self, vid, pattern):
+        path = f'{vid}.mp4'
+        self.clips.ffmpeg('-f', 'lavfi', '-i', f'{pattern}=size=128x96:rate={self.fps}', '-t', '12',
+                          '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', str(self.root / path))
+        return {'id': vid, 'path': path, 'src': path}
+
+    def clip_path(self, item):
+        return Path(self.clips.OUT) / f'{self.clips.clip_id(item)}.mp4'
+
+    def test_match_with_no_hint_a_near_hint_and_a_far_hint(self):
+        for hint, searches in [(None, [()]), (5.5, [(2.5, 7.5)]), (11, [(8.0, 7.5), ()])]:
+            with self.subTest(hint=hint), patch.object(self.clips, 'gray_frames', wraps=self.clips.gray_frames) as decode:
+                start, error = self.clips.match_start(np, str(self.clip), self.src, hint)
+                self.assertAlmostEqual(start, self.start, delta=1 / self.fps)
+                self.assertLess(error, 4)
+                self.assertEqual([call.args[2:] for call in decode.call_args_list if call.args[1] == self.src], searches)
+
+    def test_find_recipes_writes_only_the_new_match_under_the_review_lock(self):
+        other = self.video('v901', 'testsrc')
+        self.clip_path(other).write_bytes(self.clip.read_bytes())  # This clip is not from its registered source.
+        kept = {'id': 'v902', 'src': 'kept.mp4', 'path': 'kept.mp4'}
+        matched_id, wrong_id, kept_id = map(self.clips.clip_id, (self.item, other, kept))
+        index = self.root / 'index'
+        (index / 'items.json').write_text(json.dumps([self.item, other, kept]), encoding='utf-8')
+        catalogue = self.root / 'clips.json'
+        entries = json.dumps([{'id': cid} for cid in (matched_id, wrong_id, kept_id)])
+        catalogue.write_text(entries, encoding='utf-8')
+        self.enterContext(patch.multiple(self.clips, REPO=str(self.root), CLIPS_JSON=str(catalogue)))
+        recipe_path = index / 'montages.json'
+        kept_recipe = [['vid', kept['path'], 2.0, 6.0, 0.5]]
+        # No MP4 for the existing recipe: attempting to match it would fail.
+        recipe_path.write_text(json.dumps({'clips': {kept_id: kept_recipe}}), encoding='utf-8')
+
+        write = self.clips.write_json_atomic
+
+        def write_under_lock(path, data):
+            with (self.root / 'work' / 'review-data.lock').open() as lock, self.assertRaises(BlockingIOError):
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            self.assertEqual(Path(path), recipe_path)
+            write(path, data)
+
+        output = io.StringIO()
+        with patch.object(self.clips, 'write_json_atomic', side_effect=write_under_lock), redirect_stdout(output):
+            self.clips.find_recipes()
+
+        diagnostic = re.search(rf'{wrong_id} \(v901\): no match \(off by (\d+\.\d+)\), skipped', output.getvalue())
+        self.assertIsNotNone(diagnostic, output.getvalue())
+        self.assertGreater(float(diagnostic[1]), 12)
+        recipes = json.loads(recipe_path.read_bytes())['clips']
+        self.assertEqual(set(recipes), {matched_id, kept_id})
+        self.assertEqual(recipes[kept_id], kept_recipe)
+        (kind, path, start, length, cx), = recipes[matched_id]
+        self.assertEqual((kind, path, length, cx), ('vid', self.item['path'], self.length, 0.5))
+        self.assertAlmostEqual(start, self.start, delta=1 / self.fps)
+        self.assertEqual(catalogue.read_text(encoding='utf-8'), entries)
 
 
 class ClipRenderTest(unittest.TestCase):
