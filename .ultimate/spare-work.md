@@ -128,6 +128,8 @@ file pauses dispatches here.
 
 - [x] b77c61f (#64594) Three Python tests for `find_moments()` use FFmpeg fixtures in temporary media roots. Hard cuts register at 2.92 s and 6.92 s for cuts at 3 s and 7 s. The moments cover the video without gaps or overlaps: 2.92 s, two at 2.00 s and eight at 2.51 s. The tests check the versioned JSON, the two-row JPEG sheet and failure on an audio-only source. Removing the flash merge made the 0.5 s flash start its own shot and failed the test. No production code changed.
 
+- [~] #64828 Recipe matching untested: `match_start()` in `scripts/clips/clips.py:601-618` finds where an old clip starts in its source (by comparing 36×64 grey frames from `gray_frames`, `:593-598`), and `find_recipes()` (`:621-…`) uses it to give pre-recipe clips a recipe so they can be re-cut. No Python test covers either. Untested: on a synthetic source (e.g. `testsrc` 12 s) and a clip rendered from it at a known start (e.g. 5.0 s, through the real `render_clip` or an equivalent crop), `match_start` returns that start within one frame and a small error; with a `hint` near the start it searches the 7.5 s window first; a hint far off falls back to the whole source; a clip from a different source returns a large error and `find_recipes` skips it (`error > 12`); a clip that already has a recipe is left alone; writes go under the review lock into a temp media root. Small; `sol` is fine.
+
 ## Needs Ângelo
 
 - Two short Shopify engineering stories for the site: only Ângelo has the facts.
