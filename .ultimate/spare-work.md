@@ -126,6 +126,8 @@ file pauses dispatches here.
 
 - [x] 23c0267 (#64347, no bug found) Gatsby cleanup worker in a browser: `app/sw-cleanup.test.e2e.ts` serves a fake gatsby-plugin-offline worker at `/sw.js` that caches `/` as `OLD GATSBY PAGE` and answers navigations from it; after a reload the page shows it and the cache exists. With `/sw.js` swapped for the built worker (`serveDist` takes per-path overrides), `registration.update()` makes the tab reload on its own onto the live home page, with no caches, no registrations and no controller. `/offline-plugin-app-shell-fallback/` answers 200 with the home page. Dropping the `caches.delete` loop fails the test. No production code changed.
 
+- [~] #64594 Moment finding untested: `find_moments()` in `scripts/clips/clips.py:492-563` splits each source video into the cut editor's moments (cuts, shot merging, ~2.5 s pieces, sharpest-thumbnail sheet). No Python test covers it (`scripts/clips/test_*.py`). Untested: on a synthetic FFmpeg video with two hard colour cuts (e.g. 3 s red, 4 s blue, 3 s testsrc), moments start at each cut (`shot: True`) within one sample, cover `[0, dur]` with no gaps or overlaps, are about 2.5 s each (`target`, `:533`); a flash shorter than 0.8 s joins the shot before it (`:528-531`); the sheet is `cols × rows` thumbnails of `w×h` and the json records `version`, `dur`, `w`, `h`, `cols` (`:552-563`); writes happen under the review lock into a temp media root; a video with no decodable frames raises. Small; `sol` is fine.
+
 ## Needs Ângelo
 
 - Two short Shopify engineering stories for the site: only Ângelo has the facts.
