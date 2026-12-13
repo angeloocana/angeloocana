@@ -41,6 +41,10 @@ async function serveClipVideo(page: Page) {
   await page.route('**/media/**/*.mp4*', (route) => route.fulfill({ body: clip, contentType: 'video/webm' }))
 }
 
+// Real, decodable images without the private media folder.
+let screenImage = { contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="60" height="120"><rect width="60" height="120" fill="lime"/></svg>' }
+let serveScreens = (page: Page) => page.route('**/media/t2f/*.webp*', (route) => route.fulfill(screenImage))
+
 let waitForPlayingClip = (page: Page, selector: string) => page.waitForFunction((selector) => {
   return [...document.querySelectorAll<HTMLVideoElement>(selector)].some((video) => !video.paused && video.currentTime > 0)
 }, selector, { timeout: 8000 })
@@ -712,6 +716,43 @@ describe('home page in a browser', () => {
     await board.locator('.jd-squares [data-route="end"]').waitFor({ state: 'attached', timeout: 8000 })
   })
 
+  it('lands an in-flight Jump Over Jump piece on reduced motion or Pause and resumes at the next move', async (t) => {
+    let page = await t.serve(await serveDist())
+    // Two steps set up two jumps, each over the piece that just stepped out of its own row.
+    let game = [[0, 7, 1, 6], [0, 0, 1, 1], [1, 7, 1, 5], [1, 0, 1, 2]]
+    await page.route('**/data/joj-games.json', (route) => route.fulfill({ json: { games: [game] } }))
+    await openHero(page)
+    let board = page.locator('#jumpoverjump [data-joj-demo]').first()
+    await board.evaluate((el) => el.scrollIntoView({ block: 'center', behavior: 'instant' }))
+    await board.locator('.jd-squares > i').first().waitFor()
+    let landed = () => board.locator('[data-route="end"]').evaluateAll((ends) => ends.map((el) => [...el.parentElement!.children].indexOf(el)))
+    for (let [ply, [, , x, y]] of game.entries()) {
+      // The clock runs the turn timers. Web Animations use real time, so finish the setup moves and
+      // slow each jump mid-arc to leave ample time to toggle motion.
+      await page.clock.runFor(5000)
+      await board.evaluate((el, setup) => {
+        for (let animation of el.getAnimations({ subtree: true })) {
+          if (setup) animation.finish()
+          else { animation.playbackRate = 0.01; animation.currentTime = 150 }
+        }
+      }, ply < 2)
+      if (ply >= 2) {
+        assert.equal(await board.locator('.jd-flying').count(), 1)
+        if (ply === 2) await page.emulateMedia({ reducedMotion: 'reduce' })
+        else await page.locator('.menu-pause').click()
+        await page.locator('html.is-paused').waitFor()
+        assert.equal(await board.locator('.jd-flying, .jd-ripple').count(), 0)
+        assert.equal(await board.evaluate((el) => el.getAnimations({ subtree: true }).length), 0)
+        await page.clock.runFor(5000)
+      }
+      assert.deepEqual(await landed(), [y * 8 + x], `move ${ply + 1}`)
+      if (ply === 2) {
+        await page.emulateMedia({ reducedMotion: 'no-preference' })
+        await page.locator('html.is-paused').waitFor({ state: 'detached' })
+      }
+    }
+  })
+
   it('replays Jump Over Jump games after a failed fetch, on the next approach', async (t) => {
     let page = await t.serve(await serveDist())
     await page.setViewportSize({ width: 1440, height: 900 })
@@ -1249,21 +1290,83 @@ describe('home page in a browser', () => {
     })
   }
 
+  it('keeps device hover still during Pause and reduced motion, then lifts and switches on hover', async (t) => {
+    let page = await t.serve(await serveDist())
+    await serveScreens(page)
+    await openHero(page)
+    let device = page.locator('#track2fit .hv-phone')
+    await device.evaluate((el) => el.scrollIntoView({ block: 'center', behavior: 'instant' }))
+    let hover = async () => {
+      let box = (await device.boundingBox())!
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+      assert.ok(await device.evaluate((el) => el.matches(':hover')))
+    }
+    let state = () => device.evaluate((el) => {
+      let style = getComputedStyle(el)
+      return { scale: style.scale, tilted: !new DOMMatrix(style.transform).isIdentity, screen: [...el.querySelectorAll('.screen')].findIndex((img) => img.matches('.on')) }
+    })
+    let rest = await state()
+    let pause = page.locator('.menu-pause')
+    await pause.click()
+    await hover()
+    assert.deepEqual(await state(), rest, 'paused')
+    await pause.click()
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await page.locator('html.is-paused').waitFor()
+    await hover()
+    assert.deepEqual(await state(), rest, 'reduced motion')
+    await page.mouse.move(1, 1)
+    await page.emulateMedia({ reducedMotion: 'no-preference' })
+    await page.locator('html.is-paused').waitFor({ state: 'detached' })
+    await hover()
+    await device.locator('.screen').nth(1).and(page.locator('.on')).waitFor()
+    await device.evaluate((el) => { for (let a of el.getAnimations()) if (a instanceof CSSTransition) a.finish() })
+    assert.deepEqual(await state(), { scale: '1.06', tilted: true, screen: 1 })
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await page.locator('html.is-paused').waitFor()
+    assert.deepEqual(await state(), { ...rest, screen: 1 }, 'stops while still hovered')
+  })
+
+  it('holds the last device screen across slow ticks and discards a swap interrupted by Pause', async (t) => {
+    let page = await t.serve(await serveDist())
+    await serveScreens(page)
+    let session = Promise.withResolvers<void>()
+    let history = Promise.withResolvers<void>()
+    await page.route('**/media/t2f/phone-session.webp*', async (route) => { await session.promise; await route.fulfill(screenImage) })
+    await page.route('**/media/t2f/phone-history.webp*', async (route) => { await history.promise; await route.fulfill(screenImage) })
+    await openHero(page)
+    let shots = page.locator('#top .td-phone img.screen')
+    let shown = () => shots.evaluateAll((shots) => shots.flatMap((img, i) => img.matches('.on') ? [i] : []))
+    await shots.first().evaluate((img: HTMLImageElement) => img.decode())
+    await page.clock.runFor(5200)
+    assert.deepEqual(await shown(), [0], 'two ticks, still waiting for the second screen')
+    session.resolve()
+    await shots.nth(1).and(page.locator('.on')).waitFor()
+    await page.clock.runFor(2600)
+    let pause = page.locator('.menu-pause')
+    await pause.click()
+    await pause.click()
+    history.resolve()
+    await shots.nth(2).evaluate((img: HTMLImageElement) => img.decode())
+    assert.deepEqual(await shown(), [1], 'resuming does not revive a cancelled swap')
+  })
+
   // The hero's phone cycles its screens on Playwright's clock (rails/media.ts): one step per 2.6 s tick, the
   // screen after the shown one already loading, and none while paused, off screen or under reduced motion.
   it('cycles a device stack one screen per tick, loading the next ahead, and holds it while still', async (t) => {
     let page = await t.serve(await serveDist())
-    await page.clock.install()
-    await page.setViewportSize({ width: 1440, height: 900 })
-    await open(page, '/')
-    await page.clock.pauseAt(await page.evaluate(() => Date.now() + 20))
+    await serveScreens(page)
+    await openHero(page)
     let stack = page.locator('#top .td-phone [data-cycle]')
     let state = () => stack.evaluate((stack) => {
       let shots = [...stack.querySelectorAll(':scope > img.screen')]
       let on = shots.flatMap((shot, i) => shot.classList.contains('on') ? [i] : [])
       return { on, loaded: shots.map((shot) => shot.hasAttribute('src') && !shot.hasAttribute('data-src')) }
     })
-    let tick = () => page.clock.runFor(2600)
+    let tick = async (expected?: number) => {
+      await page.clock.runFor(2600)
+      if (expected !== undefined) await stack.locator('img.screen').nth(expected).and(page.locator('.on')).waitFor()
+    }
     let start = await state()
     let n = start.loaded.length
     assert.ok(n >= 3, `${n} screens`)
@@ -1273,8 +1376,9 @@ describe('home page in a browser', () => {
 
     // a full round, one screen per tick, wrapping after the last; each time the one after it is loading
     for (let step = 1; step <= n; step++) {
-      let { on, loaded } = (await tick(), await state())
       let shown = (start.on[0] + step) % n
+      await tick(shown)
+      let { on, loaded } = await state()
       assert.deepEqual(on, [shown], `tick ${step}`)
       assert.ok(loaded[(shown + 1) % n], `tick ${step}: the next screen has its file`)
     }
@@ -1288,7 +1392,7 @@ describe('home page in a browser', () => {
     await tick()
     assert.deepEqual((await state()).on, at, 'still while paused')
     await pause.click()
-    await tick()
+    await tick((at[0] + 1) % n)
     assert.deepEqual((await state()).on, [(at[0] + 1) % n], 'steps again once playing')
     at = (await state()).on
 
@@ -1297,7 +1401,7 @@ describe('home page in a browser', () => {
     await tick()
     assert.deepEqual((await state()).on, at, 'still off screen')
     await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }))
-    await tick()
+    await tick((at[0] + 1) % n)
     assert.deepEqual((await state()).on, [(at[0] + 1) % n], 'steps again on screen')
     at = (await state()).on
 

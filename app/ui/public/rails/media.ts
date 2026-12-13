@@ -19,6 +19,7 @@ export function setUpMedia(signal: AbortSignal, motion: Motion): Media {
 
   // paused, or reduced motion: nothing plays, and no clip gets a player
   let still = () => motion.paused || !motion.motion
+  let pending = new Map<Element, Promise<void>>()
   let onScreen = new Set<HTMLVideoElement>()
   let watched = new Set<HTMLVideoElement>()
   let watcher = new IntersectionObserver(withLatestIntersections(({ target, isIntersecting }) => {
@@ -48,6 +49,7 @@ export function setUpMedia(signal: AbortSignal, motion: Motion): Media {
   // near the screen get players, and the videos on screen play.
   let followMotion = () => {
     if (still()) {
+      pending.clear()
       for (let video of document.querySelectorAll('video')) video.pause()
       return
     }
@@ -118,20 +120,48 @@ export function setUpMedia(signal: AbortSignal, motion: Motion): Media {
     signal.addEventListener('abort', () => rowNear.disconnect())
   }
 
-  let timer = setInterval(() => {
-    if (document.hidden || motion.paused || !motion.motion) return
-    for (let stack of document.querySelectorAll<HTMLElement>('[data-cycle]')) {
-      let rect = stack.getBoundingClientRect()
-      if (rect.bottom < 0 || rect.top > innerHeight || rect.right < 0 || rect.left > innerWidth) continue
-      advance(stack)
+  let inView = (stack: Element) => {
+    let rect = stack.getBoundingClientRect()
+    return rect.bottom > 0 && rect.top < innerHeight && rect.right > 0 && rect.left < innerWidth
+  }
+  // Hover and the timer share one pending swap per stack. A pause invalidates it even if playback
+  // resumes before the image arrives. Skip broken shots without fading out the last good one.
+  async function advance(stack: Element) {
+    if (still() || document.hidden || pending.has(stack) || !inView(stack)) return
+    let shots = shotsOf(stack)
+    let i = shots.findIndex((s) => s.classList.contains('on'))
+    for (let step = 1; step < shots.length; step++) {
+      let next = shots[(i + step) % shots.length]
+      loadShot(next)
+      let decoding = next.decode()
+      pending.set(stack, decoding)
+      let ready = await decoding.then(() => true, () => false)
+      if (pending.get(stack) !== decoding) return
+      pending.delete(stack)
+      if (signal.aborted || document.hidden || !inView(stack)) return
+      if (!ready) continue
+      shots[i].classList.remove('on')
+      next.classList.add('on')
+      loadShot(shots[(i + step + 1) % shots.length])
+      return
     }
+  }
+  for (let device of document.querySelectorAll<HTMLElement>('.intro-visual .hv')) {
+    let stack = device.querySelector('[data-cycle]')
+    if (stack) device.addEventListener('pointerenter', (event) => {
+      if (event.pointerType === 'mouse') advance(stack)
+    }, { signal })
+  }
+  let timer = setInterval(() => {
+    if (document.hidden || still()) return
+    document.querySelectorAll('[data-cycle]').forEach(advance)
   }, 2600)
   signal.addEventListener('abort', () => clearInterval(timer))
   // the second screen of each stack on screen loads once the page has loaded, ready for the first step
   let preload = () => {
-    for (let stack of document.querySelectorAll<HTMLElement>('[data-cycle]')) {
-      let rect = stack.getBoundingClientRect()
-      if (rect.bottom > 0 && rect.top < innerHeight) loadShot(shotsOf(stack)[1])
+    if (still()) return
+    for (let stack of document.querySelectorAll('[data-cycle]')) {
+      if (inView(stack)) loadShot(shotsOf(stack)[1])
     }
   }
   if (document.readyState === 'complete') preload()
@@ -156,10 +186,8 @@ function loadNear(signal: AbortSignal) {
   signal.addEventListener('abort', () => near.disconnect())
 }
 
-// A cycling stack's next screen: shown, and the one after it starts loading (devices.tsx leaves all but
-// the first in data-src).
-function loadShot(shot: Element | undefined) {
-  let img = shot as HTMLImageElement | undefined
+// devices.tsx leaves all but the first screen in data-src.
+function loadShot(img: HTMLImageElement | undefined) {
   let src = img?.dataset.src ?? img?.dataset.near
   if (img && src) {
     img.src = src
@@ -169,15 +197,4 @@ function loadShot(shot: Element | undefined) {
 }
 
 // a stack's screenshots: its own .screen images, not the <noscript> copy that may come first (devices.tsx)
-let shotsOf = (stack: Element) => [...stack.querySelectorAll(':scope > img.screen')]
-
-export function advance(stack: Element | null) {
-  if (!stack) return
-  let shots = shotsOf(stack)
-  let i = shots.findIndex((s) => s.classList.contains('on'))
-  let next = shots[(i + 1) % shots.length]
-  loadShot(next)
-  shots[i]?.classList.remove('on')
-  next?.classList.add('on')
-  loadShot(shots[(i + 2) % shots.length])
-}
+let shotsOf = (stack: Element) => [...stack.querySelectorAll<HTMLImageElement>(':scope > img.screen')]

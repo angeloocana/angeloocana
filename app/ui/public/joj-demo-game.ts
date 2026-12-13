@@ -74,11 +74,19 @@ export function playJojDemo(signal: AbortSignal) {
       dot?.classList.toggle('jd-turn-black', !white)
     }
 
-    // pause while off screen, in a background tab, or while the page's pause button is on (rails.tsx
-    // marks html.is-paused); a light poll picks up the moment it is turned off again
+    // Pause and reduced motion both set html.is-paused. Finish the whole move together: the flight's
+    // normal completion places the piece, and the duck and landing ripples settle with it.
     let paused = () => document.documentElement.classList.contains('is-paused')
     let visible = false
     let wake: (() => void) | null = null
+    let motion = new MutationObserver(() => {
+      if (paused()) {
+        for (let animation of board.getAnimations({ subtree: true })) animation.finish()
+      } else wake?.()
+    })
+    motion.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] })
+    signal.addEventListener('abort', () => motion.disconnect())
+    document.addEventListener('visibilitychange', () => wake?.(), { signal })
     let watcher = new IntersectionObserver(withLatestIntersections(({ isIntersecting }) => {
       visible = isIntersecting
       if (visible && wake) wake()
@@ -89,7 +97,6 @@ export function playJojDemo(signal: AbortSignal) {
       new Promise<void>((resolve) => {
         let finish = () => {
           if (signal.aborted || (visible && !document.hidden && !paused())) return resolve()
-          if (paused()) return void setTimeout(finish, 500)
           wake = () => { wake = null; finish() }
         }
         setTimeout(finish, ms)

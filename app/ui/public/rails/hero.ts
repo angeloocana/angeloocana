@@ -1,6 +1,5 @@
 import { withLatestIntersections } from '../visibility.ts'
 import type { Motion } from './motion.ts'
-import { advance } from './media.ts'
 
 // The first screen: the title intro, the plane in "Brazil ✈ Ottawa", and the device clusters that follow
 // the mouse.
@@ -17,24 +16,21 @@ export function setUpHero(signal: AbortSignal, motion: Motion) {
     addEventListener(type, skip, { signal, once: true, passive: true })
   }
 
-  // Hero device clusters follow the mouse: each device tilts and drifts by its own depth, and
-  // the one under the pointer lifts and shows its next screen.
+  // Each device tilts and drifts by its own depth. Clear any tilt when motion stops mid-hover.
   for (let visual of document.querySelectorAll<HTMLElement>('.intro-visual')) {
+    let reset = () => {
+      visual.style.removeProperty('--mx')
+      visual.style.removeProperty('--my')
+    }
+    motion.onPause(reset)
+    motion.onChange(reset)
+    visual.addEventListener('pointerleave', reset, { signal })
     visual.addEventListener('pointermove', (event) => {
-      if (event.pointerType !== 'mouse' || motion.reduced) return
+      if (event.pointerType !== 'mouse' || motion.paused || !motion.motion) return
       let r = visual.getBoundingClientRect()
       visual.style.setProperty('--mx', (((event.clientX - r.left) / r.width) * 2 - 1).toFixed(3))
       visual.style.setProperty('--my', (((event.clientY - r.top) / r.height) * 2 - 1).toFixed(3))
     }, { signal })
-    visual.addEventListener('pointerleave', () => {
-      visual.style.setProperty('--mx', '0')
-      visual.style.setProperty('--my', '0')
-    }, { signal })
-    for (let device of visual.querySelectorAll<HTMLElement>('.hv')) {
-      device.addEventListener('pointerenter', (event) => {
-        if (event.pointerType === 'mouse') advance(device.querySelector('[data-cycle]'))
-      }, { signal })
-    }
   }
 }
 
