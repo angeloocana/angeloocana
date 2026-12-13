@@ -71,7 +71,7 @@ void main(){
 // water it moves), Z its box's middle (CSS px from the top left) and heading, Y the box's half length and
 // half width, how much of it shows (0: none here, the box is skipped) and its stroke; X how far it sways.
 // D marks an ambient swim, visible even where the ice hasn't melted. F is the landing's glint: the line it
-// runs along (start and end, CSS px, y up), J how far its head has run (0 to 1; below 0, none).
+// runs along (start and end, CSS px, y up), J how far its head has run (past 1 it fades; below 0, none).
 const ICE = `${NOISE}
 uniform sampler2D B, L, M, K;
 uniform vec2 R, P, Q;
@@ -189,7 +189,7 @@ void main(){
     vec2 gd = F.zw - F.xy; float gl = length(gd); gd /= gl;
     float s = dot(c - F.xy, gd), across = abs(dot(c - F.xy, vec2(-gd.y, gd.x)));
     float behind = J*gl - s;
-    float trail = behind < 0. ? exp(behind/3.) : exp(-behind/120.);
+    float trail = (behind < 0. ? exp(behind/3.) : exp(-behind/120.))*(1. - smoothstep(1., 1.25, J));
     float line = exp(-across*across/1.6) + .3*exp(-across*across/20.);
     vec2 hd = c - F.xy - gd*J*gl;
     float head = exp(-dot(hd, hd)/26.)*(1. - smoothstep(.9, 1., J));
@@ -644,30 +644,33 @@ export async function mountIce(canvas: HTMLCanvasElement, signal: AbortSignal) {
   // the line: the frost that shows along all of it and around where it ends, never the words, cards or
   // controls (they are cleared, so thin); on a phone, preferably below the hero's tiles
   let lane = (): { from: Point; to: Point } | null => {
-    let top = navH + 36, bottom = Math.min(H, innerHeight) - 18
-    let below = phone ? Math.max(0, ...panes.filter((p) => p.el.matches('.hero-tiles > .tile')).map((p) => view(p)[3])) : 0
-    // a long run across, slightly tilted, and a short one, across or down a side; a coarse grid
-    let long = Math.max(150, Math.min(300, W * 0.42)), short = 72
-    let dirs: [number, number][] = [[1, 0], [-1, 0], [0.985, -0.17], [0.985, 0.17], [0, 1], [0, -1], [0.17, -0.985], [-0.17, -0.985]]
-    let best: { from: Point; to: Point } | null = null, most = -1, side = phone ? 12 : 40
+    let top = navH + 36, bottom = Math.min(H, innerHeight) - 22
+    let cards = panes.filter((p) => p.el.matches('.hero-tiles > .tile')).map(view)
+    let below = Math.max(0, ...cards.map((r) => r[3]))
+    let onCard = (x: number, y: number, pad: number) => cards.some(([l, t, r, b]) => x > l - pad && x < r + pad && y > t - pad && y < b + pad)
+    let lengths = [Math.max(150, Math.min(300, W * 0.42)), phone ? 54 : 72]
+    let dirs: Point[] = [[1, 0], [-1, 0], [0.985, -0.17], [0.985, 0.17], [0, 1], [0, -1], [0.17, -0.985], [-0.17, -0.985]]
+    let best: { from: Point; to: Point } | null = null, most = -1
+    let side = phone ? 22 : 40, margin = phone ? 12 : 24
     let gx = Math.max(12, W / 32), gy = Math.max(12, (bottom - top) / 40)
-    for (let y = top; y <= bottom; y += gy) for (let x = side; x <= W - side; x += gx) for (let len of [long, short]) for (let [dx, dy] of dirs) {
-      let to: Point = [x + dx * len, y + dy * len]
-      if (to[0] < side || to[0] > W - side || to[1] < top || to[1] > bottom) continue
-      // the end first: it is where the melt opens, so it needs frost all around
-      let low = 1
-      for (let [ox, oy] of [[0, 0], [-12, 0], [12, 0], [0, -12], [0, 12]]) low = Math.min(low, thickness(Math.min(W - 1, Math.max(0, to[0] + ox)), to[1] + oy))
-      if (low < 0.38) continue
-      let sum = 0
-      for (let i = 0; i < 10 && low >= 0.26; i++) {
-        // and a little to each side, so it never runs close along a word
-        let px = x + dx * len * i / 10, py = y + dy * len * i / 10, v = thickness(px, py)
-        low = Math.min(low, v, thickness(px - dy * 24, py + dx * 24), thickness(px + dy * 24, py - dx * 24)); sum += Math.min(v, 0.6)
+    // Test each possible melt just once. Only search for a path to one surrounded by frost.
+    for (let y = top; y <= bottom; y += gy) for (let x = W - side; x >= side; x -= gx) {
+      if (thickness(x, y) < 0.38 || onCard(x, y, 22)) continue
+      if (Math.min(thickness(x - 12, y), thickness(x + 12, y), thickness(x, y - 12), thickness(x, y + 12)) < 0.38) continue
+      for (let len of lengths) for (let [dx, dy] of dirs) {
+        let startX = x - dx * len, startY = y - dy * len
+        if (startX < side || startX > W - side || startY < top || startY > bottom) continue
+        let low = 1, sum = 0
+        for (let i = 1; i <= 10 && low >= 0.26; i++) {
+          let px = x - dx * len * i / 10, py = y - dy * len * i / 10, v = thickness(px, py)
+          low = onCard(px, py, 8) ? 0 : Math.min(v, thickness(px - dy * margin, py + dx * margin), thickness(px + dy * margin, py - dx * margin))
+          sum += Math.min(v, 0.6)
+        }
+        if (low < 0.26) continue
+        let hug = Math.min(x, startX, W - x, W - startX, H - y, H - startY) < 32 ? 0.25 : 0
+        let score = sum / 10 + len / 400 - hug + (phone && Math.min(y, startY) > below ? 1 : 0)
+        if (score > most) { most = score; best = { from: [startX, startY], to: [x, y] } }
       }
-      if (low < 0.26) continue
-      let hug = Math.min(x, to[0], W - x, W - to[0]) < 40 ? 0.25 : 0
-      let score = sum / 10 + len / 400 - hug + (phone && Math.min(y, to[1]) > below ? 1 : 0)
-      if (score > most) { most = score; best = { from: [x, y], to } }
     }
     return best
   }
@@ -678,7 +681,7 @@ export async function mountIce(canvas: HTMLCanvasElement, signal: AbortSignal) {
     let line = lane()
     if (!line) return
     glint = { ...line, at: t }
-    stir()
+    go()
   }, { signal, once: true })
   let unglint = () => { glint = null }
   // Into a new section, the frost creeps in from the screen's edges and settles (E in the shader), so going
@@ -704,9 +707,8 @@ export async function mountIce(canvas: HTMLCanvasElement, signal: AbortSignal) {
     if (glint) {
       let age = t - glint.at
       // the melt opens as the head reaches the end
-      if (age > GLINT - 0.1) brush(glint.to[0], glint.to[1], phone ? 20 : 24, (0.6 * dt) / OPEN)
+      if (age > GLINT - 0.1) brush(glint.to[0], glint.to[1], phone ? 23 : 27, (0.68 * dt) / OPEN)
       if (age > GLINT + OPEN) glint = null
-      warmUntil = Math.max(warmUntil, t + 1.5)
     }
     // still changing (not a card held melted that has settled): full frame rate a moment longer
     let sum = 0
@@ -772,7 +774,7 @@ export async function mountIce(canvas: HTMLCanvasElement, signal: AbortSignal) {
     } else g.uniform4f(u.Y, 1, 1, 0, 0)
     if (glint && !still) {
       g.uniform4f(u.F, glint.from[0], H - glint.from[1], glint.to[0], H - glint.to[1])
-      g.uniform1f(u.J, Math.min(1, (t - glint.at) / GLINT))
+      g.uniform1f(u.J, (t - glint.at) / GLINT)
     } else g.uniform1f(u.J, -1)
     g.clearColor(0, 0, 0, 0)
     g.clear(g.COLOR_BUFFER_BIT)
