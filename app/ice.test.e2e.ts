@@ -77,6 +77,41 @@ it('starts ice after a pause at load but does not mount from a paused idle or im
   assert.equal(result.afterResume, 1, 'mounts once when motion returns')
 })
 
+it('lights one ice wall and shades the other across a fresh trail', async (t) => {
+  let page = await t.serve(await serveDist())
+  await page.setViewportSize({ width: 390, height: 844 })
+  let { gl } = await iceFixture(page)
+  let { lit, shaded, water } = await page.evaluate(async (gl) => {
+    let { mountIce } = await import(gl) as typeof import('./ui/public/ice-gl.ts')
+    let canvas = document.querySelector('canvas')!
+    canvas.width = 384
+    canvas.height = 192
+    // Start frozen, then draw a horizontal stroke in one frame, away from the ends and the pointer light.
+    let controller = new AbortController()
+    document.documentElement.classList.add('is-paused')
+    if (!await mountIce(canvas, controller.signal)) throw new Error('ice did not mount')
+    document.documentElement.classList.remove('is-paused')
+    await Promise.resolve()
+    for (let x = 35; x < 350; x += 6) dispatchEvent(new PointerEvent('pointermove', { clientX: x, clientY: 93 }))
+    await new Promise(requestAnimationFrame)
+    // Average across the stroke so the result doesn't depend on individual crystals or GPU noise.
+    let g = canvas.getContext('webgl')!
+    let pixels = new Uint8Array(160 * 192 * 4)
+    g.readPixels(112, 0, 160, 192, g.RGBA, g.UNSIGNED_BYTE, pixels)
+    // WebGL's y increases upwards. Compare equal bands just inside the two edges and in the water.
+    let blue = (offset: number) => {
+      let start = (96 + offset - 7) * 160 * 4
+      let sum = 0
+      for (let i = start + 2; i < start + 14 * 160 * 4; i += 4) sum += pixels[i]
+      return sum / (14 * 160)
+    }
+    let result = { lit: blue(-44), shaded: blue(44), water: blue(0) }
+    controller.abort()
+    return result
+  }, gl)
+  assert.ok(lit > Math.max(shaded, water) + 12, `expected a lit wall, got ${JSON.stringify({ lit, shaded, water })}`)
+})
+
 it('recovers a fractional early wake through the mounted timer and RAF, without page input', async (t) => {
   let page = await t.serve(await serveDist())
   let { gl } = await iceFixture(page)
