@@ -1156,9 +1156,14 @@ describe('home page in a browser', () => {
     await waitForPlayingClip(page, clip)
   })
 
-  it('starts the hero flight at 2.5 seconds and replays it on click', async (t) => {
+  it('starts the hero flight at 2.5 seconds and cues the ice at landing, not on replay', async (t) => {
     let page = await t.serve(await serveDist())
-    let { route, state, at } = await openHero(page)
+    let { route, state, at } = await openHero(page, { firstVisit: true })
+    let cues = await page.evaluateHandle(() => {
+      let count = 0
+      addEventListener('ao-landing', () => count++)
+      return () => count
+    })
     assert.equal(await state(), 'wait')
     assert.ok(await flightIntersection(route) > 0.9)
     assert.equal(await page.evaluate(() => document.visibilityState), 'visible')
@@ -1171,11 +1176,37 @@ describe('home page in a browser', () => {
 
     let plane = route.locator('.hi-plane')
     let firstFlight = await plane.evaluateHandle((el) => el.getAnimations()[0])
-    await firstFlight.evaluate((animation) => animation.finish())
-    await plane.dispatchEvent('animationend', { animationName: 'hi-fly' })
+    let land = () => plane.evaluate((el) => new Promise<void>((done) => {
+      el.addEventListener('animationend', () => done(), { once: true })
+      el.getAnimations()[0].finish()
+    }))
+    assert.equal(await cues.evaluate((count) => count()), 0)
+    await land()
+    assert.equal(await cues.evaluate((count) => count()), 1)
     await route.click()
     assert.ok(await plane.evaluate((el, first) => el.getAnimations().some((flight) => flight !== first), firstFlight), 'click starts another flight')
+    await land()
+    assert.equal(await cues.evaluate((count) => count()), 1)
     await firstFlight.dispose()
+    await cues.dispose()
+  })
+
+  it('does not cue the ice if the tab hid during the first flight', async (t) => {
+    let page = await t.serve(await serveDist())
+    let { route, at } = await openHero(page, { firstVisit: true })
+    assert.ok(await flightIntersection(route) > 0.9)
+    await at(2500)
+    let cues = await route.locator('.hi-plane').evaluate((plane) => new Promise<number>((done) => {
+      let count = 0
+      addEventListener('ao-landing', () => count++)
+      Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' })
+      document.dispatchEvent(new Event('visibilitychange'))
+      Reflect.deleteProperty(document, 'visibilityState')
+      document.dispatchEvent(new Event('visibilitychange'))
+      plane.addEventListener('animationend', () => done(count), { once: true })
+      plane.getAnimations()[0].finish()
+    }))
+    assert.equal(cues, 0)
   })
 
   it('holds the hero flight while the route is out of view or the tab is hidden', async (t) => {
