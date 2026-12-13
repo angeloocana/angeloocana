@@ -52,9 +52,12 @@ function setUpFlight(signal: AbortSignal, motion: Motion) {
   let flying = false
   let inView = false
   let still = () => motion.paused || !motion.motion
+  // Only an uninterrupted first visit gets the ice demo. A scroll can happen without a wheel or touch.
+  let opening = !scrollY && !document.documentElement.classList.contains('cin-seen')
+  addEventListener('scroll', () => { opening = false }, { signal, once: true, passive: true })
   // 'landed' has no styles: the plane at the end of its route, as without JS
   let rest = () => {
-    if (still()) { flying = false; el.dataset.flight = 'landed' }
+    if (still()) { opening = false; flying = false; el.dataset.flight = 'landed' }
     else if (!flown) el.dataset.flight = 'wait'
   }
   rest()
@@ -62,8 +65,9 @@ function setUpFlight(signal: AbortSignal, motion: Motion) {
   motion.onPause(motionChanged)
   motion.onChange(motionChanged)
 
-  function fly() {
+  function fly(automatic = false) {
     if (flying || still()) return
+    if (!automatic) opening = false
     flying = true
     flown = true
     el.dataset.flight = 'wait'
@@ -71,9 +75,16 @@ function setUpFlight(signal: AbortSignal, motion: Motion) {
     el.dataset.flight = 'fly'
   }
   let flyIfReady = () => {
-    if (due && !flown && inView && document.visibilityState === 'visible') fly()
+    if (due && !flown && inView && document.visibilityState === 'visible') fly(true)
   }
-  plane.addEventListener('animationend', () => { flying = false }, { signal })
+  plane.addEventListener('animationend', () => {
+    if (!flying) return
+    flying = false
+    if (opening && inView && !document.hidden && !document.documentElement.classList.contains('cin-skip')) {
+      dispatchEvent(new Event('ao-landing'))
+    }
+    opening = false
+  }, { signal })
 
   let timer = 0
   let takeOffIn = (ms: number) => {
@@ -94,7 +105,7 @@ function setUpFlight(signal: AbortSignal, motion: Motion) {
   el.addEventListener('pointerenter', (event) => {
     if (event.pointerType === 'mouse' && flown) fly()
   }, { signal })
-  el.addEventListener('click', fly, { signal })
+  el.addEventListener('click', () => fly(), { signal })
 
   return {
     // A skip ends the intro at once, so the plane can go after a short beat.
