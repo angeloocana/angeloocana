@@ -135,24 +135,59 @@ void main(){
   vec3 H = normalize(normalize(vec3(P - c, 300.)) + vec3(0, 0, 1));
   float sp = pow(max(dot(n, H), 0.), 40.)*(.2 + .8*exp(-length(c - P)/280.));
   col += sp*.6; a += sp*.25*ice;
-  // the melt: a clear hole, a bright wet rim and a shadow just inside it; the noisy edge refreezes in crystals.
-  // The rim, the shadow and the glints are as strong as the ice under them is thick (th): full in the gaps,
-  // gone over the words and the cards, where the ice is cleared
+  // the melt: an opening through the slab. Around the water, the slab's cut edge slopes down into it, wider
+  // where the ice is thicker: lit on the side that faces the light, in shade on the other, banded by the
+  // grain like layers of frozen river; a bright lip where it meets the surface, its shadow on the water
+  // beside it and light let through the slab glowing in the water under the lit side. All of it follows
+  // the melt map, so it moves as the hole opens and freezes back, and all of it is as strong as the ice
+  // under it is thick (th): full in the gaps, gone over the words and the cards, where the ice is cleared
   float th = smoothstep(.02, .2, l);
   float mt = m + (b.x - .5)*.3;
   float hole = smoothstep(.3, .5, mt);
-  float rim = smoothstep(.16, .3, mt)*(1. - smoothstep(.3, .44, mt))*th;
-  float dark = smoothstep(.44, .5, mt)*(1. - smoothstep(.5, .66, mt))*.2*(.3 + l)*th;
+  float rim = smoothstep(.14, .26, mt)*(1. - smoothstep(.24, .34, mt))*th*(.3 + .7*b.x);
+  float dark = 0., wall = 0.;
+  vec2 od = vec2(0.);
   a *= 1. - hole;
   col = mix(col, vec3(.85, .97, 1.), rim);
-  a = max(a, rim*(.16 + .32*l));
+  a = max(a, rim*(.12 + .24*l));
+  if (mt > .12 && th > 0.){
+    vec2 px = S/R; // the melt map's uv per CSS px
+    // which way the hole opens (y up), fading out where the melt is flat
+    vec2 gm = vec2(texture2D(M, uv + vec2(4.*px.x, 0.)).r - m, m - texture2D(M, uv + vec2(0., 4.*px.y)).r);
+    od = gm/(length(gm) + .006);
+    // the light: the sky up and to the left, pulled a little toward the pointer's warmth
+    vec2 L2 = normalize(vec2(-.35, .94) + .6*normalize(P - c + .01));
+    float tw = th*(1. - .7*pg.g); // the wall is a gap's: over a card's glaze only a trace of it
+    float lo = .27 - .07*l;
+    float z = smoothstep(lo, .52, mt); // down the wall: 0 at the surface, 1 at the water
+    wall = smoothstep(lo - .02, lo + .05, mt)*(1. - smoothstep(.44, .54, mt))*tw;
+    float f = clamp(dot(od, L2) + dot(b.zw - .5, L2)*1.4, -1., 1.); // facing the light
+    float layers = .5 + .5*sin(z*8. + b.x*9. + b.y*4.);
+    float lit = clamp(.4 + .75*f, 0., 1.);
+    vec3 wc = mix(vec3(.05, .13, .17), vec3(.66, .88, .96), lit*lit)*(.85 + .25*layers*(1. - z));
+    wc = mix(wc, vec3(.07, .2, .26), z*.55);
+    float aw = wall*(.18 + .4*l)*(.6 + .6*b.x)*(.55 + .45*length(od))*(.55 + .45*lit);
+    col = mix(col, wc, aw/max(a + aw, .001));
+    a = min(1., a + aw);
+    float lip = smoothstep(lo - .04, lo + .01, mt)*(1. - smoothstep(lo + .01, lo + .09, mt))*tw*(.25 + .9*max(f, 0.))*length(od);
+    col = mix(col, vec3(.93, .98, 1.), lip);
+    a = max(a, lip*.6);
+    // the slab's shadow on the water, cast away from the light, longer under thicker ice
+    float ms = texture2D(M, uv + vec2(L2.x, -L2.y)*(5. + 12.*l)*px).r + (b.x - .5)*.3;
+    float edge = hole*(1. - smoothstep(.5, .66, mt));
+    dark += (hole*(1. - smoothstep(.3, .5, ms))*(.22 + .34*l) + edge*.14)*tw;
+    float glow = edge*max(f, 0.)*tw*.16;
+    col = mix(col, vec3(.4, .78, .86), glow/max(a + glow, .001));
+    a += glow;
+  }
   float wet = hole*pow(max(dot(normalize(vec3((b.zw - .5)*.4, 1.)), H), 0.), 90.)*.35*th;
   col += wet; a += wet*.3;
   // something swimming under the ice: a shadow under the frost, blurred more the more frost it is under,
   // and in the open water a darker shape in water lit faintly around it. Only where there is ice (th), so
   // never over the words. An ambient swim casts a more distinct shadow under unmelted ice.
   if (Y.z > 0.){
-    vec2 d = vec2(c.x, yt) - Z.xy;
+    // seen through the slab's edge, it bends a little toward the water
+    vec2 d = vec2(c.x, yt) - Z.xy + vec2(od.x, -od.y)*wall*8.;
     vec2 lc = vec2(dot(d, Z.zw), dot(d, vec2(-Z.w, Z.z)))/Y.xy;
     if (abs(lc.x) < 1. && abs(lc.y) < 1.){
       float tl = .5 - .5*lc.x;
