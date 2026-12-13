@@ -1150,6 +1150,24 @@ describe('home page in a browser', () => {
     await cues.dispose()
   })
 
+  it('does not cue the ice if the tab hid during the first flight', async (t) => {
+    let page = await t.serve(await serveDist())
+    let { route, at } = await openHero(page, { firstVisit: true })
+    assert.ok(await flightIntersection(route) > 0.9)
+    await at(2500)
+    let cues = await route.locator('.hi-plane').evaluate((plane) => new Promise<number>((done) => {
+      let count = 0
+      addEventListener('ao-landing', () => count++)
+      Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' })
+      document.dispatchEvent(new Event('visibilitychange'))
+      Reflect.deleteProperty(document, 'visibilityState')
+      document.dispatchEvent(new Event('visibilitychange'))
+      plane.addEventListener('animationend', () => done(count), { once: true })
+      plane.getAnimations()[0].finish()
+    }))
+    assert.equal(cues, 0)
+  })
+
   it('holds the hero flight while the route is out of view or the tab is hidden', async (t) => {
     let page = await t.serve(await serveDist())
     let { route, state, at } = await openHero(page)

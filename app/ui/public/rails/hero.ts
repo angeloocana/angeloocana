@@ -96,11 +96,15 @@ function setUpFlight(signal: AbortSignal, motion: Motion) {
 
   let seen = new IntersectionObserver(withLatestIntersections(({ intersectionRatio }) => {
     inView = intersectionRatio > 0.9
+    if (flying && !inView) opening = false
     flyIfReady()
   }), { threshold: [0, 0.5, 0.95, 1], rootMargin: '-64px 0px 0px 0px' }) // below the fixed menu
   seen.observe(el)
   signal.addEventListener('abort', () => seen.disconnect())
-  document.addEventListener('visibilitychange', () => setTimeout(flyIfReady, 500), { signal })
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') setTimeout(flyIfReady, 500)
+    else if (flying) opening = false
+  }, { signal })
 
   el.addEventListener('pointerenter', (event) => {
     if (event.pointerType === 'mouse' && flown) fly()
