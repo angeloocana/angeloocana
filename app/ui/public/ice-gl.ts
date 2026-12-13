@@ -70,13 +70,14 @@ void main(){
 // never slides words under frost before the next frame). K is the animal's silhouette (R its body, G the
 // water it moves), Z its box's middle (CSS px from the top left) and heading, Y the box's half length and
 // half width, how much of it shows (0: none here, the box is skipped) and its stroke; X how far it sways.
-// D marks an ambient swim, visible even where the ice hasn't melted.
+// D marks an ambient swim, visible even where the ice hasn't melted. F is the landing's glint: the line it
+// runs along (start and end, CSS px, y up), J how far its head has run (0 to 1; below 0, none).
 const ICE = `${NOISE}
 uniform sampler2D B, L, M, K;
 uniform vec2 R, P, Q;
 uniform vec3 O;
-uniform vec4 Z, Y;
-uniform float S, T, A, E, N, V, X, D;
+uniform vec4 Z, Y, F;
+uniform float S, T, A, E, N, V, X, D, J;
 uniform vec3 C[4];
 // rays out of a point: N sectors, each with one straight, slightly kinked ray of its own length
 float rays(vec2 d, float r, float N, float seed, float len, float wd){
@@ -183,6 +184,20 @@ void main(){
     float age = T - C[i].z;
     if (age > 0. && age < 9.) pw += exp(-length(c - C[i].xy)/16.)*(1. - smoothstep(1., 9., age));
   }
+  // the landing's glint: a fine silver line of light running over the frost, only where the frost is
+  if (J >= 0.){
+    vec2 gd = F.zw - F.xy; float gl = length(gd); gd /= gl;
+    float s = dot(c - F.xy, gd), across = abs(dot(c - F.xy, vec2(-gd.y, gd.x)));
+    float behind = J*gl - s;
+    float trail = behind < 0. ? exp(behind/3.) : exp(-behind/120.);
+    float line = exp(-across*across/1.6) + .3*exp(-across*across/20.);
+    vec2 hd = c - F.xy - gd*J*gl;
+    float head = exp(-dot(hd, hd)/26.)*(1. - smoothstep(.9, 1., J));
+    float ends = smoothstep(0., 20., s)*(1. - smoothstep(gl - 16., gl, s));
+    // as bright over dark ice as over white frost: it is light on the surface, not in the frost
+    float sheen = min(1., line*trail*ends + head*1.6)*th*(.75 + .25*b.x)*(1. - hole);
+    col = mix(col, vec3(.9, .94, 1.), sheen); a = max(a, sheen*.8);
+  }
   float body = smoothstep(.02, .4, l)*(1. - hole*.7);
   dark += min(k, 1.)*.5*body;
   col += (hi + pw)*.9; a += (min(hi, 1.)*.6 + pw*.5)*body;
@@ -249,7 +264,7 @@ export async function mountIce(canvas: HTMLCanvasElement, signal: AbortSignal) {
   let [base, ice] = programs
   let uniforms = (prog: WebGLProgram, names: string[]) => Object.fromEntries(names.map((k) => [k, g.getUniformLocation(prog, k)]))
   let ub = uniforms(base, ['S'])
-  let u = uniforms(ice, ['B', 'L', 'M', 'K', 'R', 'P', 'Q', 'O', 'Z', 'Y', 'S', 'T', 'A', 'E', 'N', 'V', 'X', 'D', 'C'])
+  let u = uniforms(ice, ['B', 'L', 'M', 'K', 'R', 'P', 'Q', 'O', 'Z', 'Y', 'S', 'T', 'A', 'E', 'N', 'V', 'X', 'D', 'C', 'F', 'J'])
   let buffer = g.createBuffer()
   g.bindBuffer(g.ARRAY_BUFFER, buffer)
   g.bufferData(g.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), g.STATIC_DRAW)
@@ -616,18 +631,62 @@ export async function mountIce(canvas: HTMLCanvasElement, signal: AbortSignal) {
   addEventListener('focusin', (e) => { focused = (e.target as Element).closest?.(HELD) ?? null; stir() }, { signal })
   addEventListener('focusout', () => { focused = null; stir() }, { signal })
 
-  // The first look: the sheet freezes in from the edges (as the title card lifts, on a first visit), then a
-  // breath of warmth crosses each of the hero's tiles in turn, so people see that it melts.
+  // The first look: the sheet freezes in from the edges (as the title card lifts, on a first visit).
   let t = 0 // seconds of motion so far (it does not run while the motion is off)
   let frozenAt = 0 // when the freeze starts
   let FREEZE = 1.6
-  let breaths = [...document.querySelectorAll('.tile-career, .brand-half-t2f, .brand-half-joj, .tile-life')].map((el, i) => ({ el, at: FREEZE + 0.3 + i * 0.35 }))
+  // Then, when the intro first lands on its own (hero.ts sends 'ao-landing', only then), one glint of light
+  // runs across the frost that shows and opens a small melt where it ends, which freezes back like any
+  // other, so people see that the ice is alive. Missed (the sheet mounted later), it never plays late; any
+  // interaction, a scroll, the pause, hiding the tab or a resize stops it at once.
+  let GLINT = 1.1, OPEN = 0.3
+  let glint: { from: Point; to: Point; at: number } | null = null
+  // the line: the frost that shows along all of it and around where it ends, never the words, cards or
+  // controls (they are cleared, so thin); on a phone, preferably below the hero's tiles
+  let lane = (): { from: Point; to: Point } | null => {
+    let top = navH + 36, bottom = Math.min(H, innerHeight) - 18
+    let below = phone ? Math.max(0, ...panes.filter((p) => p.el.matches('.hero-tiles > .tile')).map((p) => view(p)[3])) : 0
+    // a long run across, slightly tilted, and a short one, across or down a side; a coarse grid
+    let long = Math.max(150, Math.min(300, W * 0.42)), short = 72
+    let dirs: [number, number][] = [[1, 0], [-1, 0], [0.985, -0.17], [0.985, 0.17], [0, 1], [0, -1], [0.17, -0.985], [-0.17, -0.985]]
+    let best: { from: Point; to: Point } | null = null, most = -1, side = phone ? 12 : 40
+    let gx = Math.max(12, W / 32), gy = Math.max(12, (bottom - top) / 40)
+    for (let y = top; y <= bottom; y += gy) for (let x = side; x <= W - side; x += gx) for (let len of [long, short]) for (let [dx, dy] of dirs) {
+      let to: Point = [x + dx * len, y + dy * len]
+      if (to[0] < side || to[0] > W - side || to[1] < top || to[1] > bottom) continue
+      // the end first: it is where the melt opens, so it needs frost all around
+      let low = 1
+      for (let [ox, oy] of [[0, 0], [-12, 0], [12, 0], [0, -12], [0, 12]]) low = Math.min(low, thickness(Math.min(W - 1, Math.max(0, to[0] + ox)), to[1] + oy))
+      if (low < 0.38) continue
+      let sum = 0
+      for (let i = 0; i < 10 && low >= 0.26; i++) {
+        // and a little to each side, so it never runs close along a word
+        let px = x + dx * len * i / 10, py = y + dy * len * i / 10, v = thickness(px, py)
+        low = Math.min(low, v, thickness(px - dy * 24, py + dx * 24), thickness(px + dy * 24, py - dx * 24)); sum += Math.min(v, 0.6)
+      }
+      if (low < 0.26) continue
+      let hug = Math.min(x, to[0], W - x, W - to[0]) < 40 ? 0.25 : 0
+      let score = sum / 10 + len / 400 - hug + (phone && Math.min(y, to[1]) > below ? 1 : 0)
+      if (score > most) { most = score; best = { from: [x, y], to } }
+    }
+    return best
+  }
+  addEventListener('ao-landing', () => {
+    if (released || still || document.hidden || root.classList.contains('cin-skip')) return
+    if (remeasure) measure()
+    upload()
+    let line = lane()
+    if (!line) return
+    glint = { ...line, at: t }
+    stir()
+  }, { signal, once: true })
+  let unglint = () => { glint = null }
   // Into a new section, the frost creeps in from the screen's edges and settles (E in the shader), so going
   // down the page feels like moving along a frozen river.
   let CREEP = 0.8
   let creepAt = -9, section = ''
 
-  // the melt map follows time in fixed steps: the held cards and the breaths add warmth, then it spreads
+  // the melt map follows time in fixed steps: the held cards and the landing's glint add warmth, then it spreads
   // a little, and freezes back at a steady rate (clear water to ice in about 4 s)
   let warmUntil = 0 // something melted or moving until then: full frame rate
   let stir = () => { warmUntil = Math.max(warmUntil, t + 1.5); go() }
@@ -642,14 +701,12 @@ export async function mountIce(canvas: HTMLCanvasElement, signal: AbortSignal) {
         if (ptr.x >= l && ptr.x <= r && ptr.y >= top && ptr.y <= b) thaw(hovered, 0.12)
       }
     }
-    let since = t - frozenAt
-    for (let b of breaths) {
-      let p = (since - b.at) / 0.7
-      if (p < 0 || p > 1) continue
-      let [l, top, r, bottom] = rect(b.el)
-      let h = bottom - top
-      brush(l + (r - l) * p, top + h / 2, Math.min(h * 0.6, 120), 0.07)
-      warmUntil = t + 1.5
+    if (glint) {
+      let age = t - glint.at
+      // the melt opens as the head reaches the end
+      if (age > GLINT - 0.1) brush(glint.to[0], glint.to[1], phone ? 20 : 24, (0.6 * dt) / OPEN)
+      if (age > GLINT + OPEN) glint = null
+      warmUntil = Math.max(warmUntil, t + 1.5)
     }
     // still changing (not a card held melted that has settled): full frame rate a moment longer
     let sum = 0
@@ -713,6 +770,10 @@ export async function mountIce(canvas: HTMLCanvasElement, signal: AbortSignal) {
       g.uniform1f(u.X, s.wave)
       g.uniform1f(u.D, animal.ambient ? 1 : 0)
     } else g.uniform4f(u.Y, 1, 1, 0, 0)
+    if (glint && !still) {
+      g.uniform4f(u.F, glint.from[0], H - glint.from[1], glint.to[0], H - glint.to[1])
+      g.uniform1f(u.J, Math.min(1, (t - glint.at) / GLINT))
+    } else g.uniform1f(u.J, -1)
     g.clearColor(0, 0, 0, 0)
     g.clear(g.COLOR_BUFFER_BIT)
     g.drawArrays(g.TRIANGLES, 0, 3)
@@ -761,7 +822,7 @@ export async function mountIce(canvas: HTMLCanvasElement, signal: AbortSignal) {
     if (still || document.hidden) { then = 0; return }
     // something melting, cracking, scrolling, freezing in or creeping, or the light still on its way back:
     // the next frame; otherwise the sheet has settled and nothing more is drawn until something moves it
-    let busy = t < warmUntil || !!animal || t - ptr.at < 2.6 || t - frozenAt < FREEZE + 2 || t - creepAt < CREEP || cracks.some((c, i) => i % 3 === 2 && t - c < 9)
+    let busy = t < warmUntil || !!animal || !!glint || t - ptr.at < 2.6 || t - frozenAt < FREEZE + 2 || t - creepAt < CREEP || cracks.some((c, i) => i % 3 === 2 && t - c < 9)
     if (busy) raf = requestAnimationFrame(frame)
     else {
       then = 0
@@ -777,6 +838,7 @@ export async function mountIce(canvas: HTMLCanvasElement, signal: AbortSignal) {
     if (target === document) {
       sy = scrollY
       scrolledAt = t
+      unglint()
       // the section in the middle of the screen; a new one brings the creep (not again until it settles)
       let mid = sy + H / 2
       let now = sections.find((s) => s.t <= mid && s.b > mid)?.id ?? section
@@ -796,11 +858,13 @@ export async function mountIce(canvas: HTMLCanvasElement, signal: AbortSignal) {
   // the page's motion (rails.tsx marks html.is-paused for reduced motion, data saver or the pause button):
   // off, the ice settles into one still frame of frost along the screen's edges; on again, it moves on
   let setStill = () => {
+    if (root.classList.contains('cin-skip')) unglint()
     let now = root.classList.contains('is-paused')
     if (now === still) return
     still = now
     if (still) {
       halt()
+      unglint()
       finishSwim()
       freshMelt = null
       melt.fill(0)
@@ -816,12 +880,13 @@ export async function mountIce(canvas: HTMLCanvasElement, signal: AbortSignal) {
   let paused = new MutationObserver(setStill)
   paused.observe(root, { attributes: true, attributeFilter: ['class'] })
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) { halt(); finishSwim(); freshMelt = null }
+    if (document.hidden) { halt(); unglint(); finishSwim(); freshMelt = null }
     else swims.resume()
   }, { signal })
   // the screen changed size: a new sheet; the page changed size, or a row got new cards: measure again
   let sized = new ResizeObserver(() => {
     if (canvas.clientWidth === W && canvas.clientHeight === H) return
+    unglint()
     size()
     remeasure = true
     if (still) { measure(); upload(); draw() } else kick()
@@ -841,6 +906,7 @@ export async function mountIce(canvas: HTMLCanvasElement, signal: AbortSignal) {
     halt()
     swims.abort()
     animal = null
+    glint = null
     sized.disconnect()
     page.disconnect()
     rows.disconnect()
