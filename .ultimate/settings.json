@@ -7,7 +7,25 @@
     }
   },
   "lander": {
-    "checks": [["npm run typecheck", "npm test"], { "command": "npm run build", "timeout": 300 }, "npm run test:build"],
+    "checks": [
+      [
+        "npm run typecheck",
+        "npm test"
+      ],
+      {
+        "command": "npm run build",
+        "timeout": 300
+      },
+      "npm run test:build"
+    ],
     "push": "origin"
+  },
+  "modelFamilies": {
+    "families": {
+      "astra": {
+        "model": "openai-codex/gpt-6.3-astra",
+        "thinking": "high"
+      }
+    }
   }
 }
