@@ -7,6 +7,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from PIL import Image, ImageColor
+
 from test_clips import load_clip_tools
 
 SCRIPT = Path(__file__).resolve().with_name('clips.py')
@@ -60,6 +62,42 @@ class ClipCliTest(unittest.TestCase):
         self.assertEqual(self.clips.recipes()['h-test'], expected['draft'])
         for ext in ('mp4', 'jpg'):
             self.assertGreater((Path(self.clips.OUT) / f'h-test.{ext}').stat().st_size, 0)
+
+    def test_sheet_samples_default_and_explicit_windows(self):
+        # Seconds 3 through 9 have three two-second bands, one per explicit sample.
+        shots = [('red', 3), ('blue', 2), ('yellow', 2), ('lime', 2),
+                 ('magenta', 1), ('cyan', 1), ('white', 2)]
+        inputs = []
+        for color, seconds in shots:
+            inputs.extend(['-f', 'lavfi', '-i', f'color={color}:s=16x32:r=4:d={seconds}'])
+        self.clips.ffmpeg(*inputs, '-filter_complex', f'concat=n={len(shots)}:v=1:a=0',
+                          '-c:v', 'libx264', '-pix_fmt', 'yuv420p', str(self.root / 'source.mp4'), timeout=10)
+        Path(self.clips.items_path()).write_text(json.dumps([
+            {'id': 'v001', 'path': 'source.mp4', 'dur': sum(seconds for _, seconds in shots)},
+        ]), encoding='utf-8')
+
+        for args, start, colors in (
+            ((), '0', ['red'] * 3 + ['blue'] * 2 + ['yellow'] * 2 + ['lime'] * 2 +
+             ['magenta', 'cyan', 'white', 'white']),
+            (('3', '6', '2'), '3', ['blue', 'yellow', 'lime']),
+        ):
+            with self.subTest(args=args):
+                result = self.run_clips('sheet', 'v001', *args)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                output = self.root / 'work' / f'v001_{start}.jpg'
+                self.assertEqual(result.stdout.strip(), str(output))
+                with Image.open(output) as sheet:
+                    self.assertEqual(sheet.format, 'JPEG')
+                    # Sample tile centers, away from the padding and compression at the edges.
+                    cols = 10
+                    rows = (len(colors) + cols - 1) // cols
+                    for i, color in enumerate(colors + ['black'] * (rows * cols - len(colors))):
+                        row, col = divmod(i, cols)
+                        x = (2 * col + 1) * sheet.width // (2 * cols)
+                        y = (2 * row + 1) * sheet.height // (2 * rows)
+                        rgb = sheet.getpixel((x, y))
+                        self.assertLessEqual(max(abs(a - b) for a, b in zip(rgb, ImageColor.getrgb(color))),
+                                             30, f'Tile {i + 1}: expected {color}, got {rgb}')
 
     def test_moments_all_skips_current_unless_forced_and_continues_after_failure(self):
         self.make_source()
