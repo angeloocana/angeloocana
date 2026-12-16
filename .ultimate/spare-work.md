@@ -134,7 +134,7 @@ file pauses dispatches here.
 
 - [x] 64c5e05 (#65289) Clip subprocess tests cover usage, exit 3 without echoing stale inputs, exit 0 with a real 0.2 s render, and `moments all` cache skipping, continuation after an unreadable file, and forced refresh. `python3 -I` could not import the bundled `review_io`; the isolated CLI now uses its own script directory for that import. Changing the stale exit to 1 failed the new test.
 
-- [ ] Test the manual `clips.py sheet` command. `scripts/clips/clips.py:173–182` samples a source into a JPEG with ten frames per row. The documented default and explicit start, length and step in `scripts/clips/README.md:29–30` have no subprocess coverage. `scripts/clips/test_clips.py:282–308` checks the separate moments sheet. Use a synthetic video in a temporary media root and check the printed path, frame colors and wrap into a second row. Small, tests only. `sol` is fine.
+- [x] 822369060ce893ba7e75b308b44e11bfa070e8df (#69623) Manual `clips.py sheet` tests check the JPEG path under temporary `work/`, one frame per second by default with a wrap after ten frames, and a six-second window starting at 3 s with a two-second step. Ignoring the requested start failed the explicit color check. No production code changed.
 
 ## Needs Ângelo
 
