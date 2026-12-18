@@ -669,25 +669,49 @@ class CutRebuildTest(unittest.TestCase):
         self.assertEqual(clips.read_json(self.checks, {})['clip']['state'], 'edited')
         self.assertEqual({p.name for p in self.out.iterdir()}, {'clip.mp4', 'clip.jpg'})
 
-    def test_web_rebuild_preserves_draft_when_only_recipe_changes_during_render(self):
+    def assert_new_recipe_wins(self, build, error, message):
         clips = self.clips
         render = clips.render_clip
-        expected = json.dumps({'draft': self.draft, 'recipe': self.base})
-        changed = None
+        newer = None
 
         @contextmanager
         def interleave(pieces):
-            nonlocal changed
+            nonlocal newer
             with render(pieces) as staged:
+                # Finish the newer build while the older pair is staged but not yet promoted.
                 with clips.review_lock(clips.MEDIA):
                     clips.save_recipe('clip', self.new)
                 with patch.object(clips, 'render_clip', render):
-                    clips.build('clip')  # Rebuild from the new recipe, leaving the existing draft alone.
-                changed = self.snapshot()
+                    clips.build('clip')
+                newer = self.snapshot()
                 yield staged
 
-        with patch('sys.stdin', io.StringIO(expected)), patch.object(clips, 'render_clip', interleave):
-            with self.assertRaisesRegex(clips.StaleCut, 'cut changed;.*rebuild again'):
-                clips.rebuild_expected('clip')
-        self.assertEqual(self.snapshot(), changed)
+        with patch.object(clips, 'render_clip', interleave):
+            with self.assertRaisesRegex(error, message):
+                build()
+        self.assertEqual(self.snapshot(), newer)
+        return newer
+
+    def test_slow_manual_build_cannot_overwrite_newer_recipe(self):
+        clips = self.clips
+        root = Path(clips.MEDIA)
+        paths = set(root.rglob('*'))
+        before = self.snapshot()
+
+        newer = self.assert_new_recipe_wins(lambda: clips.build('clip'), RuntimeError,
+                                            'recipe changed while rendering; rebuild again')
+
+        for kind, old, new in zip(('MP4', 'poster'), before[:2], newer[:2]):
+            with self.subTest(kind=kind):
+                self.assertNotEqual(old, new)
+        self.assertEqual(clips.recipes()['clip'], self.new)
+        self.assertEqual(newer[3:], before[3:])  # Both builds leave the draft and checks alone.
+        self.assertEqual(set(root.rglob('*')), paths)
+
+    def test_web_rebuild_preserves_draft_when_only_recipe_changes_during_render(self):
+        clips = self.clips
+        expected = json.dumps({'draft': self.draft, 'recipe': self.base})
+        with patch('sys.stdin', io.StringIO(expected)):
+            self.assert_new_recipe_wins(lambda: clips.rebuild_expected('clip'), clips.StaleCut,
+                                        'cut changed;.*rebuild again')
         self.assertEqual(clips.read_json(self.drafts, {}), {'clip': self.draft})
