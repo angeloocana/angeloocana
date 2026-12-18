@@ -136,7 +136,7 @@ file pauses dispatches here.
 
 - [x] 822369060ce893ba7e75b308b44e11bfa070e8df (#69623) Manual `clips.py sheet` tests check the JPEG path under temporary `work/`, one frame per second by default with a wrap after ten frames, and a six-second window starting at 3 s with a two-second step. Ignoring the requested start failed the explicit color check. No production code changed.
 
-- [ ] Test the manual clip build race. `scripts/clips/clips.py:274–281` reads a recipe, renders outside the lock and must reject a stale render if another build has saved a newer recipe and media. `scripts/clips/test_clips.py:643–693` exercises `rebuild()` and `rebuild_expected()` as the late writer, never `build()` itself. Use the existing temporary fixture to prove that the late manual build fails without replacing the new MP4, poster, recipe, draft or checks or leaving scratch files. Small, tests only. `sol` is fine.
+- [x] 9cecac3 (#69828) Manual `clips.py build` regression: a build of a changed recipe finishes while an older render is staged. The older build raises without replacing the newer MP4, poster, recipe, draft or checks, and leaves no staging files. Removing the stale recipe guard failed the test. No production code changed.
 
 ## Needs Ângelo
 
