@@ -874,6 +874,69 @@ describe('home page in a browser', () => {
     assert.ok(Math.abs(offset) <= 3, `the next job is ${offset}px from the row's start after settling`)
   })
 
+  // A copy of the career row under its own AbortController, on Playwright's clock: a scroll queues one update
+  // for the next frame, and that update arms the row's --lift timer. Aborted before the frame, neither runs.
+  it('drops a row update queued before teardown, and a remounted row updates again', async (t) => {
+    let page = await t.serve(await serveDist())
+    await page.setViewportSize({ width: 390, height: 844 })
+    let time = Date.now()
+    await page.clock.install({ time })
+    await open(page, '/')
+    await page.clock.pauseAt(time + 60_000)
+    await page.evaluate(async () => {
+      let rows = '/assets/app/ui/public/rails/rows.ts.js'
+      let { setUpRail } = await import(rows)
+      let rail = document.querySelector('#career')!.cloneNode(true) as HTMLElement
+      rail.id = 'career-copy'
+      document.querySelector('#career')!.after(rail)
+      let stub = { motion: { reduced: true }, clips: { shuffle() {}, async loadMore() { return true } } }
+      let mount = () => {
+        let controller = new AbortController()
+        setUpRail(rail, { signal: controller.signal, ...stub })
+        return controller
+      }
+      Object.assign(window, { copy: { mount, controller: mount() } })
+    })
+    let scroll = (to: 'start' | 'middle') => page.evaluate((to) => {
+      let track = document.querySelector<HTMLElement>('#career-copy [data-rail-track]')!
+      track.scrollLeft = to === 'start' ? 0 : (track.scrollWidth - track.clientWidth) / 2
+      let frames = 0
+      let raf = window.requestAnimationFrame
+      window.requestAnimationFrame = (callback) => { frames++; return raf(callback) }
+      track.dispatchEvent(new Event('scroll'))
+      track.dispatchEvent(new Event('scroll'))
+      window.requestAnimationFrame = raf
+      return frames
+    }, to)
+    let state = () => page.evaluate(() => {
+      let rail = document.querySelector<HTMLElement>('#career-copy')!
+      let track = rail.querySelector<HTMLElement>('[data-rail-track]')!
+      return { start: rail.hasAttribute('data-at-start'), lift: rail.style.getPropertyValue('--lift'), peek: track.style.getPropertyValue('--peek-r') }
+    })
+    await page.clock.runFor(1000)
+    let atStart = await state()
+    assert.equal(atStart.start, true)
+
+    assert.equal(await scroll('middle'), 1, 'two scrolls in a frame queue one update')
+    await page.clock.runFor(2000)
+    let inMiddle = await state()
+    assert.equal(inMiddle.start, false)
+    assert.notEqual(inMiddle.lift, atStart.lift, 'the --lift timer the update armed ran')
+
+    await scroll('start')
+    await page.evaluate(() => (window as unknown as { copy: { controller: AbortController } }).copy.controller.abort())
+    await page.clock.runFor(2000)
+    assert.deepEqual(await state(), inMiddle, 'nothing runs after teardown')
+
+    await page.evaluate(() => {
+      let { copy } = window as unknown as { copy: { mount(): AbortController; controller: AbortController } }
+      copy.controller = copy.mount()
+    })
+    assert.equal((await state()).start, true, 'a remounted row updates at once')
+    await page.clock.runFor(2000)
+    assert.deepEqual(await state(), atStart)
+  })
+
   it('tabs into a partly shown clip without moving the row, then moves along it with the arrow keys', async (t) => {
     let page = await t.serve(await serveDist())
     await page.setViewportSize({ width: 1440, height: 900 })

@@ -256,9 +256,11 @@ export function setUpRail(rail: HTMLElement, { signal, motion, clips, picks }: {
     }
     rove()
   }
+  let frame = 0
   function request() {
-    if (!queued) { queued = true; requestAnimationFrame(update) }
+    if (!queued) { queued = true; frame = requestAnimationFrame(update) }
   }
+  signal.addEventListener('abort', () => cancelAnimationFrame(frame))
   track.addEventListener('scroll', request, { signal, passive: true })
   addEventListener('resize', invalidate, { signal })
 
