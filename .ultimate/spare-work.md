@@ -136,6 +136,8 @@ file pauses dispatches here.
 
 - [x] 822369060ce893ba7e75b308b44e11bfa070e8df (#69623) Manual `clips.py sheet` tests check the JPEG path under temporary `work/`, one frame per second by default with a wrap after ten frames, and a six-second window starting at 3 s with a two-second step. Ignoring the requested start failed the explicit color check. No production code changed.
 
+- [ ] Test the manual clip build race. `scripts/clips/clips.py:274–281` reads a recipe, renders outside the lock and must reject a stale render if another build has saved a newer recipe and media. `scripts/clips/test_clips.py:643–693` exercises `rebuild()` and `rebuild_expected()` as the late writer, never `build()` itself. Use the existing temporary fixture to prove that the late manual build fails without replacing the new MP4, poster, recipe, draft or checks or leaving scratch files. Small, tests only. `sol` is fine.
+
 ## Needs Ângelo
 
 - Fast swipes in Outside work can stack blurred posters. `app/ui/public/rails/rows.ts:248–255` appends a layer for every change and delays cleanup by 1.2 seconds. The counter also replaces its progress bar at `:220–224`. Assess smoother swipes on a phone before changing either transition.
