@@ -323,8 +323,7 @@ export function setUpRail(rail: HTMLElement, { signal, motion, clips, picks }: {
   let links = () => [...track.querySelectorAll<HTMLAnchorElement>('.clip-ig')]
   let roving = !!track.querySelector('[data-clip]')
   let lastRove: HTMLAnchorElement | null = null
-  // (v: the update's own read of the row's scroll, taken before its writes: reading it again after them
-  // would make the browser lay the page out once more in the frame)
+  // (v: the part of the row in view, as the update read it before its writes)
   function rove(v: { l: number; r: number }) {
     if (!roving) return
     // the first clip with a link whose link (in its top right corner) is in view
