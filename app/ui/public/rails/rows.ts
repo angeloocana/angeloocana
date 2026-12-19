@@ -83,7 +83,10 @@ export function setUpRail(rail: HTMLElement, { signal, motion, clips, picks }: {
   added.observe(track, { childList: true })
   signal.addEventListener('abort', () => { sized.disconnect(); added.disconnect() })
   // the part of the row in view, in the same coordinates as the boxes
-  let view = () => ({ l: track.scrollLeft, r: track.scrollLeft + width })
+  let view = () => {
+    let l = track.scrollLeft
+    return { l, r: l + width }
+  }
   // how much of a slide shows inside the row (0 to 1)
   let shownBox = (b: Box | undefined, v: { l: number; r: number }) => (b && b.r > b.l ? Math.max(0, Math.min(b.r, v.r) - Math.max(b.l, v.l)) / (b.r - b.l) : 0)
   let shown = (el: Element) => { if (stale) measure(); return shownBox(byEl.get(el), view()) }
@@ -254,11 +257,13 @@ export function setUpRail(rail: HTMLElement, { signal, motion, clips, picks }: {
       let old = [...bg.children].slice(0, -2)
       setTimeout(() => old.forEach((el) => el.remove()), 1200)
     }
-    rove()
+    rove(v)
   }
+  let frame = 0
   function request() {
-    if (!queued) { queued = true; requestAnimationFrame(update) }
+    if (!queued) { queued = true; frame = requestAnimationFrame(update) }
   }
+  signal.addEventListener('abort', () => cancelAnimationFrame(frame))
   track.addEventListener('scroll', request, { signal, passive: true })
   addEventListener('resize', invalidate, { signal })
 
@@ -318,9 +323,9 @@ export function setUpRail(rail: HTMLElement, { signal, motion, clips, picks }: {
   let links = () => [...track.querySelectorAll<HTMLAnchorElement>('.clip-ig')]
   let roving = !!track.querySelector('[data-clip]')
   let lastRove: HTMLAnchorElement | null = null
-  function rove() {
+  // (v: the part of the row in view, as the update read it before its writes)
+  function rove(v: { l: number; r: number }) {
     if (!roving) return
-    let v = view()
     // the first clip with a link whose link (in its top right corner) is in view
     let current: HTMLAnchorElement | null = null
     for (let b of boxes) {
@@ -328,7 +333,8 @@ export function setUpRail(rail: HTMLElement, { signal, motion, clips, picks }: {
       current = b.el.querySelector<HTMLAnchorElement>(':scope > .clip-ig')
       if (current) break
     }
-    if (!current || current === lastRove || links().includes(document.activeElement as HTMLAnchorElement)) return
+    let focused = document.activeElement
+    if (!current || current === lastRove || (focused?.matches('.clip-ig') && track.contains(focused))) return
     lastRove?.setAttribute('tabindex', '-1')
     if (!lastRove) for (let a of links()) a.tabIndex = -1
     current.tabIndex = 0
