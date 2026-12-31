@@ -9,6 +9,8 @@ import { translationOf } from '../content/posts.ts'
 import { COPY, HREF, type Lang } from '../copy.ts'
 import { Cursor, SiteFoot, SiteNav } from '../ui/chrome.tsx'
 
+const AUTHOR_CARD = { src: '/posts/angelo-ocana.png', width: 1200, height: 630, alt: 'Ângelo Ocanã' }
+
 // One post, at the same URL it had on the old site. The body is the post's own Markdown, rendered
 // as is (it is my own writing, so it is trusted HTML). Video tutorials embed YouTube without cookies.
 export function PostPage(handle: Handle<{ post: Post }>) {
@@ -34,7 +36,7 @@ export function PostPage(handle: Handle<{ post: Post }>) {
         themeColor="#070707"
         url={post.url}
         ogType="article"
-        shareImage={post.shareImage}
+        shareImage={post.shareImage ?? AUTHOR_CARD}
         alternates={translation ? { [lang]: post.url, [other]: translation.url } : { [lang]: post.url }}
       >
         <Cursor />
