@@ -45,4 +45,4 @@ That's something I'd like my coding agents to consider before calling a feature 
 
 ---
 
-*The timings are medians from WebKit on my Mac, including browser worker startup. Neither optimization has been released yet.*
+*The timings are medians from WebKit on my Mac, including browser worker startup.*
