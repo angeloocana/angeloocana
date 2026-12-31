@@ -10,6 +10,8 @@ import { marked } from 'marked'
 
 import type { Lang } from '../copy.ts'
 
+export type ShareImage = { src: string; alt: string; width: number; height: number }
+
 export type Post = {
   /** The same for every language version of a post, e.g. "blog/git/git-setup". */
   key: string
@@ -19,6 +21,7 @@ export type Post = {
   date: string
   tags: string[]
   youtubeId?: string
+  shareImage?: ShareImage
   excerpt: string
   minutes: number
   html: string
@@ -40,7 +43,16 @@ export function frontMatter(text: string) {
   let field = (name: string) => head.match(new RegExp(`^${name}:\\s*(.*)$`, 'm'))?.[1].trim().replace(/^['"]|['"]$/g, '') ?? ''
   let tagBlock = head.match(/^tags:\s*\n((?:\s+-\s*.*\n?)+)/m)?.[1] ?? ''
   let tags = tagBlock.split('\n').map((line) => line.replace(/^\s*-\s*/, '').trim().replace(/^['"]|['"]$/g, '')).filter(Boolean)
-  return { title: field('title'), date: field('date').slice(0, 10), youtubeId: field('youtubeId') || undefined, tags, body: match ? text.slice(match[0].length) : text }
+  // Post share images are 1200×630 illustrations in public/.
+  let src = field('shareImage')
+  return {
+    title: field('title'),
+    date: field('date').slice(0, 10),
+    youtubeId: field('youtubeId') || undefined,
+    shareImage: src ? { src, alt: field('shareImageAlt'), width: 1200, height: 630 } : undefined,
+    tags,
+    body: match ? text.slice(match[0].length) : text,
+  }
 }
 
 /** The words of a post, for its excerpt and reading time: no Markdown, no HTML tags or comments. */
@@ -89,17 +101,14 @@ export function postFrom(rel: string, source: string): Post {
   let lang: Lang = /\.en\.md$/.test(rel) ? 'en' : 'pt'
   let key = rel.replace(/\.(en|pt)?\.?md$/, '').replace(/\.$/, '')
   let url = rel.startsWith('Tutoriais/') ? `/${key}/` : `/${lang}/${key}/`
-  let { body, date, tags, title, youtubeId } = frontMatter(source.replace(/\r\n?/g, '\n'))
+  let { body, ...metadata } = frontMatter(source.replace(/\r\n?/g, '\n'))
   let text = plain(body)
   let words = text.split(' ').length
   return {
     key,
     lang,
     url,
-    title,
-    date,
-    tags,
-    youtubeId,
+    ...metadata,
     excerpt: text.length > 170 ? `${text.slice(0, 170).replace(/\s+\S*$/, '')}…` : text,
     minutes: Math.max(1, Math.round(words / 220)),
     html: renderBody(body),

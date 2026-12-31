@@ -6,6 +6,7 @@ import { unsafeHTML } from 'remix/component'
 import { cursorEntry, scriptEntry } from '../assets.ts'
 import { HREF, LANGS, type Lang } from '../copy.ts'
 import { mediaUrl } from '../content/clips.ts'
+import type { ShareImage } from '../content/posts.ts'
 import { bundleHref, type Bundle } from '../styles.ts'
 
 interface DocumentProps {
@@ -34,12 +35,12 @@ interface DocumentProps {
   /** Paths of the same page in each language; defaults to the two home pages. */
   alternates?: Partial<Record<Lang, string>>
   ogType?: 'website' | 'article'
+  shareImage?: ShareImage
   /** Show the black title card, on a first visit only (the home pages). */
   intro?: boolean
 }
 
-// The link preview: track2.fit on the web, from the media bucket (media never goes in git).
-const OG_IMAGE = mediaUrl('t2f/desktop.webp')
+const DEFAULT_IMAGE = { src: mediaUrl('t2f/desktop.webp'), width: 1600, height: 1000, alt: undefined }
 
 // Runs before the first paint: the title card shows once per browser. Later visits (and blocked
 // storage, which throws) mark the page seen, so the card never covers it. A key, a focus or a press
@@ -101,6 +102,7 @@ export function Document(handle: Handle<DocumentProps>) {
       themeColor = '#070707',
       title,
       ogType = 'website',
+      shareImage = DEFAULT_IMAGE,
       intro,
     } = handle.props
     let alternates = handle.props.alternates ?? HREF
@@ -110,6 +112,7 @@ export function Document(handle: Handle<DocumentProps>) {
     let { href, importMap } = scriptEntry
     let fullTitle = title ?? 'Ângelo Ocanã'
     let url = `${ORIGIN}${handle.props.url ?? HREF[lang]}`
+    let imageUrl = `${ORIGIN}${shareImage.src}`
     let lateFonts = scripts === 'after-paint' ? bundleHref('fonts') : undefined
 
     return (
@@ -125,10 +128,13 @@ export function Document(handle: Handle<DocumentProps>) {
           <meta property="og:type" content={ogType} />
           <meta property="og:url" content={url} />
           <meta property="og:locale" content={locale} />
-          <meta property="og:image" content={`${ORIGIN}${OG_IMAGE}`} />
-          <meta property="og:image:width" content="1600" />
-          <meta property="og:image:height" content="1000" />
+          <meta property="og:image" content={imageUrl} />
+          <meta property="og:image:width" content={String(shareImage.width)} />
+          <meta property="og:image:height" content={String(shareImage.height)} />
+          {shareImage.alt && <meta property="og:image:alt" content={shareImage.alt} />}
           <meta name="twitter:card" content="summary_large_image" />
+          {handle.props.shareImage && <meta name="twitter:image" content={imageUrl} />}
+          {shareImage.alt && <meta name="twitter:image:alt" content={shareImage.alt} />}
           {intro && <script innerHTML={INTRO_ONCE} />}
           <link rel="canonical" href={url} />
           {LANGS.filter((code) => alternates[code]).map((code) => (

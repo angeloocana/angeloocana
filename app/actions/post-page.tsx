@@ -34,6 +34,7 @@ export function PostPage(handle: Handle<{ post: Post }>) {
         themeColor="#070707"
         url={post.url}
         ogType="article"
+        shareImage={post.shareImage}
         alternates={translation ? { [lang]: post.url, [other]: translation.url } : { [lang]: post.url }}
       >
         <Cursor />

@@ -55,13 +55,13 @@ it('finds the other language only for posts that have a translation', () => {
 
 it('reads quoted and unquoted fields, a cut ISO date and quoted or unquoted tags', () => {
   let file = "---\ntitle: 'Git setup'\ndate: 2017-07-30T12:00:00Z\ntags:\n  - git\n  - \"dev tools\"\n---\nBody\n"
-  assert.deepEqual(frontMatter(file), { title: 'Git setup', date: '2017-07-30', youtubeId: undefined, tags: ['git', 'dev tools'], body: 'Body\n' })
+  assert.deepEqual(frontMatter(file), { title: 'Git setup', date: '2017-07-30', youtubeId: undefined, shareImage: undefined, tags: ['git', 'dev tools'], body: 'Body\n' })
   let video = frontMatter('---\ntitle: Parte 1\ndate: 2016-01-02\nyoutubeId: abcdefghijk\n---\n')
   assert.deepEqual([video.title, video.date, video.youtubeId, video.tags], ['Parte 1', '2016-01-02', 'abcdefghijk', []])
 })
 
 it('treats a file without front matter as all body', () => {
-  assert.deepEqual(frontMatter('# Just text\n'), { title: '', date: '', youtubeId: undefined, tags: [], body: '# Just text\n' })
+  assert.deepEqual(frontMatter('# Just text\n'), { title: '', date: '', youtubeId: undefined, shareImage: undefined, tags: [], body: '# Just text\n' })
 })
 
 it('parses a CRLF file the same as LF', () => {
