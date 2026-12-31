@@ -54,6 +54,26 @@ describe('root controller', () => {
     assert.equal([...page.matchAll(/<link rel="stylesheet"/g)].length, 1)
   })
 
+  it('shares the inline benchmark for the Blood post without changing other link previews', async () => {
+    let page = async (path: string) => (await router.fetch(new URL(path, 'http://localhost'))).text()
+    let post = await page('/en/blog/programming/blood-vs-typescript/')
+    let src = '/posts/blood-vs-typescript/timings.png'
+    let url = `https://angeloocana.com${src}`
+    assert.ok(post.includes(`<img src="${src}"`))
+    assert.ok(post.includes(`property="og:image" content="${url}"`))
+    assert.ok(post.includes(`name="twitter:image" content="${url}"`))
+    assert.match(post, /property="og:image:width" content="1200"/)
+    assert.match(post, /property="og:image:height" content="630"/)
+    let alt = post.match(/property="og:image:alt" content="([^"]+)"/)?.[1]
+    assert.ok(alt && alt.includes('27 ms'))
+    assert.ok(post.includes(`name="twitter:image:alt" content="${alt}"`))
+    for (let path of ['/', '/en/blog/git/git-setup/']) {
+      let html = await page(path)
+      assert.match(html, /property="og:image" content="https:\/\/angeloocana\.com\/media\/t2f\/desktop\.webp\?v=/)
+      assert.doesNotMatch(html, /name="twitter:image"/)
+    }
+  })
+
   it('serves CSS only at the current bundle URL', async () => {
     let href = bundleHref('home')
     let response = await router.fetch(new URL(href, 'http://localhost'))
